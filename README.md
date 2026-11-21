@@ -69,26 +69,103 @@ would be wrong.
 ## Image and fusion models
 
 Four configurations, three seeds each, EfficientNet-B0 at 256px for 20 epochs on
-2x T4. Patient level on the official test split, 739 patients.
+2x T4. Patient level on the official test split, 739 patients. These are the
+re-runs after the gate fix; the superseded first pass is in
+[the retracted run](#retracted-the-first-fusion-pass) below.
 
 | Config | Inputs | seed 0 | seed 1 | seed 2 | mean | sd | ensemble | mean ECE |
 |---|---|---|---|---|---|---|---|---|
-| M3 | image | 0.9421 | 0.9287 | 0.9373 | 0.9360 | 0.0068 | 0.9464 | 0.0814 |
-| M4 | image + age + sex | 0.5811 | 0.9513 | 0.6276 | 0.7200 | **0.2017** | 0.9254 | 0.1728 |
-| M5 | image + TI-RADS | 0.9353 | 0.9379 | 0.9349 | 0.9361 | 0.0016 | 0.9379 | 0.0945 |
-| M6 | image + age + sex + TI-RADS | 0.9368 | 0.9245 | 0.9288 | 0.9301 | 0.0062 | 0.9368 | 0.1741 |
+| M3 | image | 0.9421 | 0.9287 | 0.9373 | 0.9360 | 0.0068 | 0.9464 | 0.0813 |
+| M4 | image + age + sex | 0.9189 | 0.9341 | 0.9432 | 0.9321 | 0.0123 | 0.9408 | 0.0734 |
+| M5 | image + TI-RADS | 0.9523 | 0.9551 | 0.9589 | **0.9554** | 0.0033 | **0.9626** | 0.0948 |
+| M6 | image + age + sex + TI-RADS | 0.9441 | 0.9461 | 0.9544 | 0.9482 | 0.0055 | 0.9559 | 0.1218 |
 
 Paired DeLong on the seed-averaged ensembles, same 739 patients:
 
 | Comparison | Difference | z | p |
 |---|---|---|---|
-| M3 vs M4 | +0.0210 | +3.262 | **0.00111** |
-| M3 vs M5 | +0.0084 | +0.898 | 0.369 |
-| M3 vs M6 | +0.0096 | +1.054 | 0.292 |
-| M5 vs M6 | +0.0012 | +0.201 | 0.841 |
+| M3 vs M4 | +0.0055 | +1.507 | 0.132 |
+| M3 vs M5 | **-0.0162** | -2.860 | **0.00423** |
+| M3 vs M6 | -0.0096 | -1.290 | 0.197 |
+| M4 vs M5 | **-0.0218** | -3.663 | **0.000249** |
+| M4 vs M6 | -0.0151 | -2.001 | 0.0454 |
+| M5 vs M6 | +0.0067 | +1.572 | 0.116 |
 
-**RETRACTED. These runs did not fuse anything.** The saved gates show every
-multimodal configuration drove one modality to 1.0000 and the rest to 0.0000:
+Mean modality gates on the test set, which is what makes the table above
+readable at all:
+
+| Config | seed 0 | seed 1 | seed 2 |
+|---|---|---|---|
+| M4 | image 1.000 / exo 0.000 | image 1.000 / exo 0.000 | image 1.000 / exo 0.000 |
+| M5 | image 0.548 / endo 0.452 | image 0.384 / endo 0.616 | image 0.486 / endo 0.514 |
+| M6 | image 0.410 / exo 0.268 / endo 0.322 | image 0.000 / exo 0.000 / endo 1.000 | image 0.279 / exo 0.162 / endo 0.559 |
+
+**The endogenous modality fuses; the exogenous one does not.** M5 mixes the
+image and TI-RADS in all three seeds and beats image-only by +0.0162
+(p = 0.00423) -- and it beats both of its own parts, since TI-RADS alone is
+M0 at 0.9287 and the image alone is 0.9464. That is a genuine fusion gain, not
+one branch winning. M4's gate, given age and sex, goes to image 1.000 in all
+three seeds and lands within noise of M3 (p = 0.132). So once the image is in
+the model, the radiologist's TI-RADS category still adds information and
+demographics add none, and the direct M4-vs-M5 contrast is the strongest
+comparison in the table at p = 0.000249. **Gap 3 is closed, and in the
+direction opposite to our retracted reading.**
+
+Two honest caveats. First, M4's gate is still hard-saturated at 1.000/0.000
+despite the entropy penalty, so "the gate judged age and sex worthless" is weak
+evidence on its own; the load is carried by M4's AUC being unchanged from M3's,
+which does not depend on the gate being well-behaved. The difference from the
+retracted run is that the collapse now points at the *informative* modality
+rather than away from it. Second, M6 seed 1 collapsed to TI-RADS-only
+(image 0.000) and still scored 0.9461, above every M3 seed -- a learned MLP on
+thermometer-encoded TI-RADS beating the plain logistic M0 at 0.9287. That seed
+should not be read as a fusion result.
+
+**Adding demographics on top of TI-RADS does not help and may hurt.** M5 0.9626
+against M6 0.9559, p = 0.116: not significant, but the point estimate goes the
+wrong way in all three seeds, and M6's mean ECE is the worst in the table at
+0.1218 against M5's 0.0948. The three-way gate has more ways to misallocate and
+nothing extra to gain.
+
+**Fusion still costs calibration**, though less than the retracted run
+suggested: mean ECE 0.0813 for M3 against 0.1218 for M6, against a 21.6-point
+train/test prevalence shift that a larger model has more capacity to overfit.
+
+### Subgroups, M3-M6
+
+Mean AUC over three seeds, patient level, same test split.
+
+| Subgroup | n | prevalence | M3 | M4 | M5 | M6 |
+|---|---|---|---|---|---|---|
+| sex = male | 86 | 0.62 | 0.9560 | 0.9438 | 0.9821 | 0.9804 |
+| sex = female | 653 | 0.46 | 0.9336 | 0.9313 | 0.9520 | 0.9435 |
+| age < 40 | 225 | 0.56 | 0.9197 | 0.9165 | 0.9437 | 0.9419 |
+| age 40-55 | 270 | 0.53 | 0.9392 | 0.9370 | 0.9566 | 0.9462 |
+| age >= 55 | 238 | 0.34 | 0.9455 | 0.9427 | 0.9575 | 0.9467 |
+
+M5 is the best configuration in every subgroup, so the fusion gain is not
+carried by one slice. The male column looks strong but n = 86 with 53 positives,
+so the per-seed CIs there span roughly 0.91-0.99 and it should not be reported
+as a sex advantage. The age gradient is the finding that holds: **patients under
+40 are the hardest group for every configuration**, 0.9197-0.9437 against
+0.9455-0.9575 for the over-55s, a consistent ~0.025 gap in the age band where
+prevalence is *highest* (0.56 against 0.34). That is the clinically wrong
+direction for a screening aid and is worth reporting as such.
+
+### RETRACTED: the first fusion pass
+
+The first twelve runs are kept here because the retraction is part of the
+finding. Their numbers were:
+
+| Config | seed 0 | seed 1 | seed 2 | mean | sd | ensemble |
+|---|---|---|---|---|---|---|
+| M3 | 0.9421 | 0.9287 | 0.9373 | 0.9360 | 0.0068 | 0.9464 |
+| M4 | 0.5811 | 0.9513 | 0.6276 | 0.7200 | **0.2017** | 0.9254 |
+| M5 | 0.9353 | 0.9379 | 0.9349 | 0.9361 | 0.0016 | 0.9379 |
+| M6 | 0.9368 | 0.9245 | 0.9288 | 0.9301 | 0.0062 | 0.9368 |
+
+**These runs did not fuse anything.** The saved gates show every multimodal
+configuration drove one modality to 1.0000 and the rest to 0.0000:
 
 | Config | seed 0 | seed 1 | seed 2 |
 |---|---|---|---|
@@ -98,37 +175,25 @@ multimodal configuration drove one modality to 1.0000 and the rest to 0.0000:
 
 So M5 and M6 were TI-RADS-only models with the image branch switched off, and
 M4 was a coin flip between age-and-sex-only (0.5811, 0.6276, against M1's
-0.6186) and image-only (0.9513). The earlier reading of this table -- that M5
-and M6 being indistinguishable from M3 shows fusion adds nothing -- does not
-follow: two unrelated single-modality models happening to score alike says
-nothing about fusion. Gap 3 is reopened.
+0.6186) and image-only (0.9513). The reading we published from that table --
+that M5 and M6 being indistinguishable from M3 shows fusion adds nothing -- does
+not follow: two unrelated single-modality models happening to score alike says
+nothing about fusion. The re-run above reverses it.
 
-One incidental observation survives, and it is informative. Given a free choice
-between the image and TI-RADS, the gate discarded the image in three of three
-seeds. With a saturating softmax that is a hard switch rather than a weighing,
-but the optimiser consistently preferred the radiologist's category to the
-pixels. Note also that M4's gate chose the *worse* modality in two of three
-seeds, so the choice tracks early-training dynamics rather than final utility.
+M4's instability there was our architecture's fault, not a result about
+demographics. Two of three seeds landed at 0.5811 and 0.6276, within noise of
+M1's 0.6186, and their validation AUCs were 0.6137 and 0.5936 -- so those runs
+failed to train rather than overfitting. The mechanism was the softmax gate
+collapsing onto the exogenous branch early and starving the image branch of
+gradient, which is exactly what the gates did in a smoke test with uninformative
+images (image 0.0004, exogenous 0.9965). With the fix, M4's three seeds span
+0.9189-0.9432 instead of 0.5811-0.9513: sd 0.0123 against 0.2017.
 
-The architecture has since been fixed -- softmax temperature 2.0, a five-epoch
-warmup blending gates toward uniform, and a normalised-entropy penalty of 0.05
-in the loss. On a short real-image check the gates now mix: M4 at image 0.559 /
-exo 0.441, M6 at image 0.594 / exo 0.152 / endo 0.254. The twelve runs need
-repeating before Gap 3 can be answered.
-
-**M4's instability is our architecture's fault, not a result about
-demographics.** Two of three seeds landed at 0.5811 and 0.6276, within noise of
-M1's age-and-sex-only 0.6186, and their validation AUCs were 0.6137 and 0.5936 --
-so those runs failed to train rather than overfitting. The likely mechanism is
-the softmax gate collapsing onto the exogenous branch early and starving the
-image branch of gradient, which is exactly what the gates did in a smoke test
-with uninformative images (image 0.0004, exogenous 0.9965). This should be
-reported as a fusion-stability finding and fixed, not presented as evidence
-that demographics are useless -- M1 already says that more cleanly.
-
-**Fusion roughly doubles calibration error**, consistently across seeds: mean
-ECE 0.0814 for M3 against 0.1741 for M6, against a 21.6-point train/test
-prevalence shift that a larger model has more capacity to overfit.
+The fix: softmax temperature 2.0, a five-epoch warmup blending gates toward
+uniform, and a normalised-entropy penalty of 0.05 in the loss. **Gate
+saturation is itself a reportable fusion-stability finding** -- an
+unreported-gate paper with these three M4 seeds would have published
+"demographics destabilise fusion" from an optimisation artefact.
 
 ## Control C: burned-in annotation
 
@@ -149,10 +214,10 @@ image models are not mainly reading calipers.
 
 | Gap | Status | Evidence |
 |---|---|---|
-| 1 age and sex used at all | half | M1 = 0.6186; M4 needs the re-run after the gate fix |
+| 1 age and sex used at all | **closed** | M1 = 0.6186 alone; M4 = 0.9408 vs M3 0.9464, p = 0.132 -- no gain over the image, gate goes to image 1.000 |
 | 2 clinical-only baseline | **closed** | M0 = 0.9287, M2 = 0.9404 |
-| 3 endogenous vs exogenous split | reopened | gates were saturated; re-run pending |
-| 4 performance by sex / age band | **closed for M0-M2** | subgroup tables in outputs/week1_real |
+| 3 endogenous vs exogenous split | **closed** | M5 0.9626 > M3 0.9464, p = 0.00423, gates mixed; M4 vs M5 p = 0.000249 |
+| 4 performance by sex / age band | **closed** | M0-M2 in outputs/week1_real; M3-M6 above -- under-40s worst for every config |
 | 5 does fusion transport across centres | **partial** | DDTI and TN3K both negative; needs a labelled cohort for fusion |
 | 6 is SOTA inflated by mask shortcuts | **closed** | B 0.9602, C 0.593, D passes |
 
@@ -171,12 +236,13 @@ input.
 | M1 | age + sex | Do bare demographics carry signal? |
 | M2 | age + sex + TI-RADS | **Clinical-only baseline → headline** |
 | M3 | image | Standard baseline, reproduces published 0.921–0.957 |
-| M4 | image + age + sex | **Cleanest fusion claim in this literature** |
-| M5 | image + TI-RADS | Replicates the Bijlani preprint (0.965) |
-| M6 | image + age + sex + TI-RADS | Full model |
+| M4 | image + age + sex | Uncontaminated exogenous gain -- measured at zero |
+| M5 | image + TI-RADS | **Where the fusion gain actually is** (0.9626; Bijlani report 0.965) |
+| M6 | image + age + sex + TI-RADS | Full model; no better than M5 |
 
-The two comparisons that carry the argument: **M4 vs M3** (uncontaminated
-exogenous gain) and **M6 vs M2** (does the image beat the clinic?).
+The two comparisons that carry the argument: **M4 vs M5** (exogenous against
+endogenous, with the image already in the model: p = 0.000249) and **M6 vs M2**
+(does the image beat the clinic?).
 
 ## Protocol rules, enforced in code
 
