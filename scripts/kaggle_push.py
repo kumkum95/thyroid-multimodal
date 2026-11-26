@@ -320,6 +320,54 @@ def set_stage(stage: str) -> None:
     print(f"  stage '{stage}'  gpu={wants_gpu}")
 
 
+def check_config_is_pushed(force: bool = False) -> None:
+    """Refuse to launch a run whose config GitHub has not seen.
+
+    The kernel does not execute the pushed script's repo state. run_kaggle.py
+    clones this repo from GitHub inside the container and reads
+    kaggle/run_config.json from the CLONE, so the run is governed by
+    origin/main, not by the working tree. Committing without pushing and then
+    launching therefore runs the PREVIOUS config, silently and with no error --
+    it burned a 65-minute GPU run that reproduced an earlier experiment
+    bit-for-bit instead of performing the new one.
+    """
+    cfg = KERNEL_DIR / "run_config.json"
+    try:
+        subprocess.run(["git", "fetch", "-q", "origin"], cwd=ROOT,
+                       check=True, capture_output=True, timeout=120)
+        remote = subprocess.run(
+            ["git", "show", "origin/main:kaggle/run_config.json"],
+            cwd=ROOT, check=True, capture_output=True, text=True).stdout
+    except (subprocess.SubprocessError, OSError) as exc:
+        print(f"  !! could not read origin/main's config ({exc}); "
+              "cannot verify what the kernel will run")
+        if not force:
+            raise SystemExit(
+                "  refusing to launch blind. Push, or pass --allow-unpushed."
+            )
+        return
+
+    want = json.loads(cfg.read_text())
+    have = json.loads(remote)
+    if want.get("stage") == have.get("stage") and want.get("args") == have.get("args"):
+        print(f"  config verified on origin/main: stage {have.get('stage')!r} "
+              f"{' '.join(have.get('args', []))}")
+        return
+
+    msg = (
+        "\n  LOCAL CONFIG IS NOT ON origin/main -- the kernel would run the "
+        "remote one.\n"
+        f"    local  : {want.get('stage')!r} {' '.join(want.get('args', []))}\n"
+        f"    remote : {have.get('stage')!r} {' '.join(have.get('args', []))}\n"
+    )
+    if force:
+        print(msg + "  --allow-unpushed given; launching the REMOTE config.")
+        return
+    raise SystemExit(
+        msg + "  git push first, or pass --allow-unpushed to run the remote one."
+    )
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--profile", default=None,
@@ -328,6 +376,9 @@ def main() -> None:
     ap.add_argument("--status", action="store_true", help="report status only")
     ap.add_argument("--pull", action="store_true", help="download last output")
     ap.add_argument("--no-wait", action="store_true", help="push without polling")
+    ap.add_argument("--allow-unpushed", action="store_true",
+                    help="skip the git check; the kernel will run origin/main's "
+                         "config, not the local one")
     ap.add_argument("--stage", default=None,
                     choices=["probe", "week1", "image"],
                     help="stage to run; also decides whether a GPU is requested")
@@ -358,6 +409,8 @@ def main() -> None:
     if args.pull:
         pull(cli, env)
         return
+
+    check_config_is_pushed(force=args.allow_unpushed)
 
     user = check_owner(cli, env)
     print(f"  pushing as '{user}'")
