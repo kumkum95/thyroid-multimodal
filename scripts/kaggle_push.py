@@ -24,9 +24,18 @@ To add an account:
 log only after every file. Anything the kernel leaves in /kaggle/working counts
 as output, so a run that stages a multi-gigabyte dataset there makes reading its
 log a multi-gigabyte download. run_kaggle.py therefore stages data and the git
-clone under /kaggle/tmp and writes only results to /kaggle/working. The CLI also
-SKIPS a file whose local copy is newer, so a stale local log is silently kept
-rather than refreshed -- delete the output directory before pulling a new run.
+clone under /kaggle/tmp and writes only results to /kaggle/working.
+
+The CLI also SKIPS a file whose local copy is newer, so a stale local log is
+silently kept rather than refreshed. `pull` passes --force to defeat that. Do
+NOT instead delete outputs/kaggle first, which is the obvious-looking fix and
+loses data: every stage pulls into the same directory, Kaggle serves output
+only for a kernel's LATEST version, and an older version's files return nothing
+(verified -- versions 7 through 12 all download empty). Deleting the directory
+after the jiaxing stage replaced the image stage destroyed the three trained
+M3 checkpoints and the image results.json permanently; they are recoverable
+only by rerunning that stage. Archive a stage's output before running the next
+one if it holds anything that cannot be recomputed cheaply.
 
 IMPORTANT, and it cost three runs to find: `kaggle kernels push` RESETS the
 kernel's Secrets association. A secret attached in the web UI is detached by
@@ -255,7 +264,8 @@ def pull(cli: list[str], env: dict[str, str], attempts: int = 4) -> None:
     dest = ROOT / "outputs" / "kaggle"
     dest.mkdir(parents=True, exist_ok=True)
     for attempt in range(1, attempts + 1):
-        out = run_cli(cli, ["kernels", "output", kernel_id(), "-p", str(dest)],
+        out = run_cli(cli, ["kernels", "output", kernel_id(), "-p", str(dest),
+                            "--force"],
                       env, check=False)
         dropped = any(
             marker in out

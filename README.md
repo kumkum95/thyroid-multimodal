@@ -210,7 +210,38 @@ direction opposite to the obvious guess: **benign** scans carry more overlay.
 But it is a weak predictor at 0.593, so it cannot account for M3's 0.9360. The
 image models are not mainly reading calipers.
 
-## External validation: the image model does not transport
+## External validation on Jiaxing: ON HOLD, the test was confounded
+
+> **Read this before the numbers below.** This section previously concluded
+> "the image model does not transport." That conclusion is withdrawn. Every
+> Jiaxing number here was computed with `--max-images 6`, a bag cap that is
+> harmless on ThyroidXL and destructive on Jiaxing:
+>
+> | | patients | median bag | max bag | >6 images | images discarded by the cap |
+> |---|---|---|---|---|---|
+> | ThyroidXL test | 739 | 3 | 8 | 0.5% | **0.4%** |
+> | Jiaxing | 842 | 9 | 31 | 76.6% | **43.4%** |
+>
+> The cap was chosen on a cohort where it never binds, and it silently removed
+> nearly half the external cohort's evidence while truncating three patients in
+> four. The discarded frames are not redundant copies: ThyroidXL ships
+> nodule-centred crops, Jiaxing ships raw sweep frames complete with scanner
+> UI, depth scale and body marker, so frames differ in whether they show the
+> lesion at all. Dropping frames here can drop the lesion.
+>
+> What settled it was training M3 on Jiaxing in-domain, which should have
+> separated "does not transport" from "architecture too weak." It pooled to
+> **0.5345 [0.4942, 0.5742]** over all 842 patients — no better than the 0.5483
+> it had transferred at, and a CI containing chance. Training loss fell to
+> 0.25–0.34 while specificity collapsed to 0.08–0.21 at sensitivity 0.87–0.96:
+> the model fit its truncated bags and predicted the 62% prior on everything
+> else. An in-domain model that cannot beat chance on a cohort whose own
+> authors reach 0.65–0.81 with plain Maxpool MIL is not evidence about
+> transport; it is evidence the harness was broken for this cohort.
+>
+> Both runs are being recomputed with `--max-images 32`, covering the largest
+> bag. **No Jiaxing result should be cited until that lands.** The capped
+> measurements are kept below, unaltered, because they are what was run.
 
 Jiaxing cohort (Sci Data 11:1272, figshare 27021604, CC BY 4.0): 8,500 images
 from 842 patients, 524 malignant, labels from surgical pathology, evaluated
@@ -270,7 +301,15 @@ The dataset's own authors settle it. Their Table 2, five-fold on batch 2:
 
 **So the signal is there and we are not getting it.** Trained on this cohort,
 a plain MIL model reaches roughly 0.75; arriving from ThyroidXL, ours reaches
-0.548. The conclusion is a transport failure, not an unlearnable dataset.
+0.548.
+
+This was read at the time as a transport failure. It is not, or at least not
+demonstrably: our own in-domain model, trained on this cohort with the same
+capped bags, reached 0.5345 — so "we are not getting it" holds whether we
+arrive from ThyroidXL or train here. That points at the harness, and the cap
+was found in it. The sentence "the paper states no preprocessing at all, so
+part of the gap may be ours" was written as a hedge below; it turned out to be
+the answer.
 
 Two caveats kept rather than smoothed. The paper states no preprocessing at all
 -- no input size, no normalisation, no augmentation -- so there is nothing to
@@ -279,19 +318,44 @@ does not say in words whether Table 2 is patient-level, nor resolve whether
 batch 2 was held out or itself cross-validated; the architecture implies
 patient-level, but it is inferred rather than stated.
 
+### In-domain run 1 (capped bags), for the record
+
+Patient-grouped 5-fold, validation carved patient-level inside each fold,
+temperature and threshold fitted per fold on its own validation split.
+
+| fold | n test | AUC | AUPRC | ECE | sens | spec |
+|---|---|---|---|---|---|---|
+| 0 | 169 | 0.4876 | 0.5757 | 0.061 | 0.939 | 0.085 |
+| 1 | 168 | 0.4944 | 0.5886 | 0.152 | 0.870 | 0.162 |
+| 2 | 169 | 0.5130 | 0.6941 | 0.184 | 0.905 | 0.208 |
+| 3 | 168 | 0.6261 | 0.7154 | 0.090 | 0.962 | 0.113 |
+| 4 | 168 | 0.6270 | 0.7161 | 0.097 | 0.913 | 0.203 |
+| **pooled OOF** | **842** | **0.5345** [0.4942, 0.5742] | | | | |
+
+Per-fold mean 0.5496 ± 0.0633. Validation AUC peaked between 0.53 and 0.69
+depending on fold and did not predict test AUC — fold 1 peaked at val 0.694 and
+tested 0.494, fold 4 peaked at val 0.563 and tested 0.627. With 101 validation
+patients and a best-of-20-epochs selection, that is the noise the protocol
+admits, and it is worth stating because it bounds how much any single-fold
+Jiaxing number can be trusted even after the cap is lifted.
+
 ### The pattern across three external cohorts
 
 | Cohort | What was tested | ThyroidXL | External |
 |---|---|---|---|
 | DDTI | geometry → TI-RADS (QWK) | 0.5967 | 0.1321 |
 | TN3K | mask geometry → malignancy | 0.9602 | 0.6840 |
-| Jiaxing | image model → malignancy | 0.9464 | 0.5483 |
+| Jiaxing | image model → malignancy | 0.9464 | 0.5483 *(confounded, under re-test)* |
 
-Three external tests, three negatives, and the same shape each time. Note also
-what the Jiaxing authors' own ceiling implies: their best in-domain result is
-about 0.79 where M3 reaches 0.9464 in-domain on ThyroidXL. **ThyroidXL appears
-to be an unusually easy cohort**, which is the simplest explanation that covers
-all three rows -- and it is a finding about the benchmark, not only about us.
+Two external tests stand; the third is withdrawn pending the uncapped re-run.
+DDTI and TN3K are unaffected by the bag cap — neither is a multi-image bag
+cohort — so the pattern they show is intact, but it is now two rows, not three,
+and two rows support a weaker claim.
+
+The reading that ThyroidXL is an unusually easy cohort is still live and still
+the simplest story: their best in-domain result is about 0.79 where M3 reaches
+0.9464 in-domain on ThyroidXL. But it was partly resting on the Jiaxing row,
+and it should be restated only once that row is sound. **Held, not asserted.**
 
 ## Gap status
 
@@ -301,7 +365,7 @@ all three rows -- and it is a finding about the benchmark, not only about us.
 | 2 clinical-only baseline | **closed** | M0 = 0.9287, M2 = 0.9404 |
 | 3 endogenous vs exogenous split | **closed** | M5 0.9626 > M3 0.9464, p = 0.00423, gates mixed; M4 vs M5 p = 0.000249 |
 | 4 performance by sex / age band | **closed** | M0-M2 in outputs/week1_real; M3-M6 above -- under-40s worst for every config |
-| 5 does anything transport across centres | **answered, negatively** | three cohorts, three failures: DDTI, TN3K, and now Jiaxing (M3 0.9464 → 0.5483). Fusion itself is still untested externally -- no public cohort has TI-RADS *and* pathology except Stanford cine-clip, which has 17 malignant nodules |
+| 5 does anything transport across centres | **open again** | DDTI and TN3K both fail and stand. Jiaxing is withdrawn: its 0.5483 was measured with a bag cap that discards 43% of its images, and training in-domain under the same cap also lands at chance (0.5345), so the test says nothing about transport. Uncapped re-run in flight. Fusion itself remains untested externally -- no public cohort has TI-RADS *and* pathology except Stanford cine-clip, which has 17 malignant nodules |
 | 6 is SOTA inflated by mask shortcuts | **closed** | B 0.9602, C 0.593, D passes |
 
 ## Why the design is deliberately plain
