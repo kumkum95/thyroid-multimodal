@@ -5,10 +5,10 @@
     "--seed", "0",
     "--backbone", "efficientnet_b0",
     "--image-size", "256",
-    "--batch-size", "8",
+    "--batch-size", "4",
     "--epochs", "20",
-    "--max-images", "6",
+    "--max-images", "32",
     "--num-workers", "2"
   ],
-  "_why": "Read from the cloned repo at run time, not from the pushed script. M3 trained on ThyroidXL transfers to Jiaxing at 0.5483 against 0.9464 at home, and the reload path is verified good. The dataset's own authors report 0.708-0.790 training on it, so the signal exists. Training the same M3 in-domain here separates 'our model does not transport' from 'our architecture is weaker than theirs'. No HF token needed: Jiaxing is CC BY 4.0."
+  "_why": "Second pass, with the bag cap lifted. The first in-domain run scored 0.5345 OOF, no better than the 0.5483 it transferred at, which looked like a verdict on the architecture until the cause turned up in the protocol: --max-images 6 discards 0.4% of ThyroidXL's images (median bag 3, max 8) but 43% of Jiaxing's (median 9, max 31), truncating 77% of its patients. A cap that was invisible at home was throwing away nearly half the external cohort's evidence, and Jiaxing's frames are raw sweeps where only some show the nodule, so the discarded frames are not redundant copies. 32 covers the largest bag; batch-size drops to 4 to hold the per-step image count near the old one. No HF token needed: Jiaxing is CC BY 4.0."
 }

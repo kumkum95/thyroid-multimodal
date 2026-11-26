@@ -27,6 +27,10 @@ Protocol notes that keep this honest:
 * Predictions are pooled out-of-fold, so the headline AUC is computed once over
   all 842 patients rather than averaged across folds. That is directly
   comparable to the 0.5483 transfer number, which was also one AUC over 842.
+* --max-images must cover the largest bag here (31). It is not a free knob on
+  this cohort: see the bag-size section in src/jiaxing.py. The first run of
+  this script used the project default of 6, discarded 43% of the images, and
+  returned 0.5345 -- a number that answers neither (a) nor (b).
 """
 
 from __future__ import annotations
