@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import zipfile
 import sys
 import time
 from pathlib import Path
@@ -73,6 +74,57 @@ DATA_CANDIDATES = [
     Path("/kaggle/input/thyroid-xl"),
     Path("/kaggle/input/thyroidxl-dataset"),
 ]
+
+
+# --------------------------------------------------------------------------
+# Jiaxing: in-domain training, to separate "does not transport" from
+# "architecture is weaker". No Hugging Face token is involved -- the cohort is
+# CC BY 4.0 and mirrored as a private Kaggle Dataset.
+# --------------------------------------------------------------------------
+
+JIAXING_CANDIDATES = [
+    Path("/kaggle/input/jiaxing-thyroid-us"),
+    Path("/kaggle/input/jiaxing-thyroid"),
+]
+
+
+def resolve_jiaxing() -> Path:
+    """Return a directory holding batch1_image/ and batch2_image/.
+
+    Kaggle sometimes expands an uploaded archive into the dataset mount and
+    sometimes leaves it as a file, so both are handled rather than assumed. The
+    mount is read-only, so an unexpanded zip is extracted to scratch.
+    """
+    mounts = [p for p in JIAXING_CANDIDATES if p.exists()]
+    mounts += [p for p in sorted(Path("/kaggle/input").glob("*jiaxing*"))
+               if p not in mounts]
+    if not mounts:
+        raise SystemExit(
+            "No Jiaxing dataset mounted. Add the private Kaggle Dataset to "
+            "kernel-metadata.json dataset_sources and re-push."
+        )
+
+    for mount in mounts:
+        if (mount / "batch1_image").is_dir():
+            print(f"  jiaxing: already expanded at {mount}")
+            return mount
+
+    for mount in mounts:
+        for archive in sorted(mount.glob("*.zip")):
+            dest = SCRATCH / "data" / "jiaxing"
+            if (dest / "batch1_image").is_dir():
+                print(f"  jiaxing: already extracted at {dest}")
+                return dest
+            dest.mkdir(parents=True, exist_ok=True)
+            print(f"  jiaxing: extracting {archive.name} -> {dest}", flush=True)
+            with zipfile.ZipFile(archive) as zf:
+                zf.extractall(dest)
+            return dest
+
+    raise SystemExit(
+        f"Jiaxing mount found at {mounts[0]} but it holds neither "
+        "batch1_image/ nor a .zip. Check what the dataset actually contains."
+    )
 
 
 def run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
@@ -216,6 +268,12 @@ def fetch_thyroidxl(target: Path) -> bool:
     return True
 
 
+# Only these stages read ThyroidXL. Resolving it unconditionally would spend
+# ~6.87 GB and the better part of an hour downloading a gated cohort that the
+# jiaxing and probe stages never open.
+STAGES_NEEDING_THYROIDXL = {"week1", "image"}
+
+
 def resolve_data() -> tuple[Path, bool]:
     """Return (data_dir, is_real). Falls back to the synthetic cohort."""
     for candidate in DATA_CANDIDATES:
@@ -261,13 +319,17 @@ def main() -> None:
     runtime = report_runtime()
     sha = clone_repo()
     stage, stage_args = load_run_config()
-    data_dir, is_real = resolve_data()
+    if stage in STAGES_NEEDING_THYROIDXL:
+        data_dir, is_real = resolve_data()
+    else:
+        print(f"  stage {stage!r} does not read ThyroidXL; skipping its download")
+        data_dir, is_real = None, False
 
     manifest = {
         "stage": stage,
         "stage_args": stage_args,
         "commit": sha,
-        "data_dir": str(data_dir),
+        "data_dir": str(data_dir) if data_dir else None,
         "data_is_real": is_real,
         "runtime": runtime,
     }
@@ -331,6 +393,27 @@ def main() -> None:
             cwd=REPO_DIR,
         )
 
+    elif stage == "jiaxing":
+        # In-domain 5-fold on the external cohort. This is the measurement that
+        # tells a transport failure apart from a weak architecture: M3 arriving
+        # from ThyroidXL scores 0.5483 here, while the dataset's own authors
+        # report 0.708-0.790 training on it.
+        if not runtime.get("cuda_available"):
+            raise SystemExit(
+                "Refusing to train on CPU: five folds over 8500 images is "
+                "roughly 70 hours without a GPU. Set the Accelerator to GPU."
+            )
+        jiaxing = resolve_jiaxing()
+        run(
+            [
+                sys.executable, "scripts/run_jiaxing_train.py",
+                "--data", str(jiaxing),
+                "--out", str(OUTPUTS / "jiaxing_train"),
+                *stage_args,
+            ],
+            cwd=REPO_DIR,
+        )
+
     elif stage == "probe":
         # Credentials and dataset reachability only. No training, no GPU time.
         token = hf_token()
@@ -346,7 +429,8 @@ def main() -> None:
 
     else:
         raise SystemExit(
-            f"unknown stage: {stage!r} (expected 'probe', 'week1' or 'image')"
+            f"unknown stage: {stage!r} "
+            "(expected 'probe', 'week1', 'image' or 'jiaxing')"
         )
 
     print("\n" + "=" * 70)

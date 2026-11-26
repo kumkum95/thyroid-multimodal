@@ -1,27 +1,14 @@
 {
-  "stage": "image",
+  "stage": "jiaxing",
   "args": [
-    "--configs",
-    "M3",
-    "M4",
-    "M5",
-    "M6",
-    "--seeds",
-    "0",
-    "1",
-    "2",
-    "--backbone",
-    "efficientnet_b0",
-    "--image-size",
-    "256",
-    "--batch-size",
-    "8",
-    "--epochs",
-    "20",
-    "--max-images",
-    "6",
-    "--num-workers",
-    "2"
+    "--folds", "5",
+    "--seed", "0",
+    "--backbone", "efficientnet_b0",
+    "--image-size", "256",
+    "--batch-size", "8",
+    "--epochs", "20",
+    "--max-images", "6",
+    "--num-workers", "2"
   ],
-  "_why": "Read from the cloned repo at run time, not from the pushed script. ApiSaveKernelRequest has no secrets field, so every `kaggle kernels push` replaces the kernel config and detaches its Secrets. Changing this file and re-running from the Kaggle editor therefore changes what the kernel does without a push, and the HF_TOKEN secret stays attached. Re-running all twelve after the gate-collapse fix (temperature, warmup, entropy penalty)."
+  "_why": "Read from the cloned repo at run time, not from the pushed script. M3 trained on ThyroidXL transfers to Jiaxing at 0.5483 against 0.9464 at home, and the reload path is verified good. The dataset's own authors report 0.708-0.790 training on it, so the signal exists. Training the same M3 in-domain here separates 'our model does not transport' from 'our architecture is weaker than theirs'. No HF token needed: Jiaxing is CC BY 4.0."
 }
