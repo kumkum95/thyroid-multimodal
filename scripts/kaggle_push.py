@@ -278,7 +278,7 @@ def pull(cli: list[str], env: dict[str, str], attempts: int = 4) -> None:
           f"  Grab what you need from the kernel's Output tab in the browser.")
 
 
-STAGES_NEEDING_GPU = {"image"}
+STAGES_NEEDING_GPU = {"image", "jiaxing"}
 
 
 def set_stage(stage: str) -> None:
