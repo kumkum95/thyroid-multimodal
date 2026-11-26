@@ -210,6 +210,89 @@ direction opposite to the obvious guess: **benign** scans carry more overlay.
 But it is a weak predictor at 0.593, so it cannot account for M3's 0.9360. The
 image models are not mainly reading calipers.
 
+## External validation: the image model does not transport
+
+Jiaxing cohort (Sci Data 11:1272, figshare 27021604, CC BY 4.0): 8,500 images
+from 842 patients, 524 malignant, labels from surgical pathology, evaluated
+patient-grouped. The three M3 checkpoints are applied as they are -- nothing
+retrained, and the calibration temperature and operating threshold carried over
+from ThyroidXL's *validation* split, since refitting either here would turn a
+transport test into an in-domain one.
+
+| | ThyroidXL test | Jiaxing |
+|---|---|---|
+| seed 0 | 0.9421 | 0.5504 |
+| seed 1 | 0.9287 | 0.5459 |
+| seed 2 | 0.9373 | 0.5308 |
+| **ensemble** | **0.9464** | **0.5483** [0.5063, 0.5875] |
+| prevalence | 0.4777 | 0.6223 |
+
+**A drop of 0.398, with the CI's lower bound at 0.5063 -- barely above chance.**
+
+**The reload path was verified before this was believed.** A drop that large is
+as likely to be a pipeline fault as a finding, so the same `load_fitted` path,
+the same checkpoints and the same temperature were used to re-score ThyroidXL's
+own test set: 0.9415 / 0.9278 / 0.9286 on a stratified 200-patient subset,
+against the reported 0.9421 / 0.9287 / 0.9373. Within sampling noise. The
+failure is in the transfer, not the harness.
+
+The failure is not saturation. Scores still span 0.005 to 0.97, so the model is
+confidently discriminating something -- it is simply not the label:
+
+| seed | mean score, malignant | mean score, benign | separation |
+|---|---|---|---|
+| 0 | 0.3701 | 0.3248 | +0.045 |
+| 1 | 0.2875 | 0.2477 | +0.040 |
+| 2 | 0.4101 | 0.3896 | +0.021 |
+
+Calibration goes with it: ECE 0.299, and at ThyroidXL's 95%-sensitivity
+threshold the model delivers 68.9% sensitivity and 37.4% specificity on a
+62%-prevalence cohort.
+
+### Is the signal absent, or just not transported?
+
+Two readings fit 0.548 and the transfer number alone cannot separate them. Two
+further measurements do.
+
+A frozen ImageNet EfficientNet-B0 -- the same backbone with none of our thyroid
+training -- mean-pooled per patient and cross-validated with patient grouping
+reaches **0.5622**, only +0.0139 above our transferred model. So generic
+features do no better, but the probe shares our preprocessing and is a weak
+learner, so on its own this is not evidence either way.
+
+The dataset's own authors settle it. Their Table 2, five-fold on batch 2:
+
+| Model | AUROC range |
+|---|---|
+| ThyUS2Path (theirs, ResNet-34 + dual attention) | 0.708 – 0.790 |
+| Maxpool MIL | 0.652 – 0.805 |
+| Meanpool MIL | 0.647 – 0.737 |
+
+**So the signal is there and we are not getting it.** Trained on this cohort,
+a plain MIL model reaches roughly 0.75; arriving from ThyroidXL, ours reaches
+0.548. The conclusion is a transport failure, not an unlearnable dataset.
+
+Two caveats kept rather than smoothed. The paper states no preprocessing at all
+-- no input size, no normalisation, no augmentation -- so there is nothing to
+compare our pipeline against, and part of the gap may be ours. And the paper
+does not say in words whether Table 2 is patient-level, nor resolve whether
+batch 2 was held out or itself cross-validated; the architecture implies
+patient-level, but it is inferred rather than stated.
+
+### The pattern across three external cohorts
+
+| Cohort | What was tested | ThyroidXL | External |
+|---|---|---|---|
+| DDTI | geometry → TI-RADS (QWK) | 0.5967 | 0.1321 |
+| TN3K | mask geometry → malignancy | 0.9602 | 0.6840 |
+| Jiaxing | image model → malignancy | 0.9464 | 0.5483 |
+
+Three external tests, three negatives, and the same shape each time. Note also
+what the Jiaxing authors' own ceiling implies: their best in-domain result is
+about 0.79 where M3 reaches 0.9464 in-domain on ThyroidXL. **ThyroidXL appears
+to be an unusually easy cohort**, which is the simplest explanation that covers
+all three rows -- and it is a finding about the benchmark, not only about us.
+
 ## Gap status
 
 | Gap | Status | Evidence |
@@ -218,7 +301,7 @@ image models are not mainly reading calipers.
 | 2 clinical-only baseline | **closed** | M0 = 0.9287, M2 = 0.9404 |
 | 3 endogenous vs exogenous split | **closed** | M5 0.9626 > M3 0.9464, p = 0.00423, gates mixed; M4 vs M5 p = 0.000249 |
 | 4 performance by sex / age band | **closed** | M0-M2 in outputs/week1_real; M3-M6 above -- under-40s worst for every config |
-| 5 does fusion transport across centres | **partial** | DDTI and TN3K both negative; needs a labelled cohort for fusion |
+| 5 does anything transport across centres | **answered, negatively** | three cohorts, three failures: DDTI, TN3K, and now Jiaxing (M3 0.9464 → 0.5483). Fusion itself is still untested externally -- no public cohort has TI-RADS *and* pathology except Stanford cine-clip, which has 17 malignant nodules |
 | 6 is SOTA inflated by mask shortcuts | **closed** | B 0.9602, C 0.593, D passes |
 
 ## Why the design is deliberately plain
