@@ -382,29 +382,98 @@ mid-training learning was noise, and the three Jiaxing numbers — transfer
 0.5483, capped in-domain 0.5345, uncapped in-domain 0.4957 — are one finding,
 not three.
 
-### What is left to explain
+### What is left to explain: preprocessing was tested and refuted
 
 The dataset's own authors reach 0.647–0.805 on these images with Maxpool and
 Meanpool MIL, so the signal is there and the difference is in the pipeline, not
-the data. The leading suspect is preprocessing, and it is visible by eye.
-ThyroidXL ships tight nodule-centred crops; Jiaxing ships raw scanner
-screenshots — black letterbox borders, a depth scale down the right edge, a
-body-marker icon and a status badge, with the gland occupying a modest fraction
-of a panoramic field. Both are then squashed to 256×256, which distorts the
-aspect ratio and leaves the lesion a small, low-resolution part of the input.
-A frozen ImageNet backbone scores 0.5622 under the same preprocessing, i.e.
-also at chance, which is consistent with the inputs rather than the training
-being the problem.
+the data. The obvious suspect was preprocessing, and it is visible by eye:
+ThyroidXL ships tight nodule-centred crops, Jiaxing ships raw scanner
+screenshots — black letterbox, a depth scale down one edge, a measurement
+panel, a body-marker icon — and both are squashed to 256×256.
 
-The next experiment is therefore to detect and crop the ultrasound image region
-out of the screenshot before resizing, and re-run the frozen probe first since
-it is CPU-only and costs minutes. If cropping moves the probe off chance, the
-preprocessing explains the gap; if it does not, the MIL assumption is the next
-suspect, since Jiaxing bags are sweep frames in which many frames contain no
-nodule, while ThyroidXL bags are curated so that every frame does.
+`src/uscrop.py` crops the scan region out of the frame. Building it took three
+tries, each of which cut off the pathology, and the reason is worth stating:
+**a hypoechoic nodule is dark, and so are deep tissue and acoustic shadow**, so
+every "drop the untextured band" rule deletes the finding preferentially. The
+working rule peels chrome inward from the four edges only, capped, and never
+touches the interior. Audited on 500 random frames before use: median 94.9% of
+the frame kept, mean 90.8%, more than 20% removed on only 10.6% of frames.
 
-Until one of those lands, **Jiaxing yields no external evidence about this
-project's models, positive or negative.**
+It does not help. Frozen ImageNet EfficientNet-B0, patient-grouped 5-fold:
+
+| arm | AUC |
+|---|---|
+| Jiaxing 256, no crop | 0.5622 |
+| Jiaxing 256, **cropped** | **0.5320** |
+| Jiaxing 384, **cropped** | **0.5518** |
+
+Cropping makes it worse and resolution does not recover it. Chrome is not the
+problem and neither is the lesion being too small after the resize. Both
+hypotheses are refuted rather than merely unconfirmed.
+
+### The same probe on ThyroidXL: 0.7776
+
+Running the identical probe on the home cohort is what makes any of the above
+readable, and it is the measurement that reframes this section:
+
+| cohort | frozen ImageNet probe, patient-grouped |
+|---|---|
+| ThyroidXL test (739 patients) | **0.7776** |
+| Jiaxing (842 patients) | **0.5622** |
+
+Same backbone, same preprocessing, same code path, no thyroid training in
+either case, and 0.22 between them. Two consequences.
+
+**Our preprocessing is not broken.** It extracts a great deal on ThyroidXL. The
+cohorts genuinely differ for this family of methods; the pipeline is not
+mishandling ultrasound in general.
+
+**"ThyroidXL is an unusually easy cohort" becomes assertable.** It had been
+held because it leaned on a withdrawn row; it now rests on a neutral
+instrument. Generic ImageNet features that have never seen a thyroid reach
+0.7776 on ThyroidXL — matching what the Jiaxing authors' purpose-built
+ResNet-34 with dual attention reaches on *their* data (0.708–0.790).
+
+That number deserves an uncomfortable reading alongside the comfortable one.
+0.7776 from features with no thyroid training is either genuinely obvious
+malignancy signal, or an acquisition shortcut that generic features pick up.
+Controls A–D cleared masks and calipers specifically, and the caliper control
+itself scored 0.593 on ThyroidXL, so at least one such shortcut exists there
+and is substantial. The probe cannot separate the two readings, and this README
+does not claim it can.
+
+### How much is patient grouping worth here?
+
+The authors' Table 2 does not state whether it is patient-level. With a median
+of 9 frames per patient, that matters: an image-level split puts a patient's
+frames on both sides. Measured on Jiaxing with the frozen probe, 256px, no
+crop, varying only the protocol:
+
+| protocol | rows | AUC |
+|---|---|---|
+| patient-level, mean-pooled, grouped | 842 patients | 0.5622 |
+| frame-level, **grouped by patient** | 8,500 frames | **0.5195** |
+| frame-level, **grouping off** | 8,500 frames | **0.6401** |
+
+**Dropping patient grouping is worth +0.1206** on a model that is at chance
+when the grouping is honest. And that is a *lower bound* on the effect for a
+trained model: the probe's features are frozen and cannot specialise to
+individual patients, whereas an end-to-end network can memorise patient
+appearance directly.
+
+So the authors' 0.708–0.790 is reachable on this cohort without any
+patient-level signal at all. This is not a claim that they leaked — their
+protocol is unstated, and an unstated protocol is not a flawed one. It is a
+quantified statement that the comparison which made our 0.4957 look like a
+failure is not a like-for-like comparison until their protocol is known.
+
+**Where that leaves Jiaxing.** Our patient-grouped in-domain result is 0.4957,
+our patient-grouped probe is 0.5622, and an honest frame-level probe is 0.5195.
+Three protocols, all at chance, and the one number in the literature that beats
+them comes from a protocol that is not specified. Jiaxing still yields no
+external evidence about this project's models — but it is no longer evidence
+against them either, and the open question has moved from our pipeline to the
+benchmark comparison.
 
 ### The pattern across three external cohorts
 
@@ -418,13 +487,13 @@ Two external tests stand, not three. DDTI and TN3K are unaffected by any of the
 above — neither is a multi-image bag cohort — so the pattern they show is
 intact, but two rows support a weaker claim than three.
 
-The reading that ThyroidXL is an unusually easy cohort is **held, not
-asserted**. It leaned on the Jiaxing row, and that row is now a statement about
-our preprocessing rather than about the benchmark. What can still be said is
-narrower: the Jiaxing authors' best in-domain result is about 0.79 on their
-data where M3 reaches 0.9464 in-domain on ThyroidXL. That is suggestive and it
-is not evidence, because the two were not measured by the same pipeline — ours
-scores 0.50 on theirs.
+The reading that ThyroidXL is an unusually easy cohort is **now asserted**, on
+evidence that does not depend on the withdrawn Jiaxing row. One frozen
+ImageNet probe, run identically on both cohorts, scores 0.7776 on ThyroidXL
+and 0.5622 on Jiaxing. Features that have never seen a thyroid separate
+ThyroidXL patients about as well as a purpose-built model separates Jiaxing
+ones. See *The same probe on ThyroidXL* above, including the shortcut reading
+that number also permits.
 
 ## Gap status
 
@@ -434,8 +503,8 @@ scores 0.50 on theirs.
 | 2 clinical-only baseline | **closed** | M0 = 0.9287, M2 = 0.9404 |
 | 3 endogenous vs exogenous split | **closed** | M5 0.9626 > M3 0.9464, p = 0.00423, gates mixed; M4 vs M5 p = 0.000249 |
 | 4 performance by sex / age band | **closed** | M0-M2 in outputs/week1_real; M3-M6 above -- under-40s worst for every config |
-| 5 does anything transport across centres | **open** | DDTI and TN3K both fail and stand. Jiaxing is withdrawn and not merely paused: our pipeline is at chance on it in-domain, capped (0.5345) and uncapped (0.4957) alike, while its own authors reach 0.647-0.805, so it measures our preprocessing and not transport. Next step is ROI cropping, cheapest first via the frozen probe. Fusion itself remains untested externally -- no public cohort has TI-RADS *and* pathology except Stanford cine-clip, which has 17 malignant nodules |
-| 6 is SOTA inflated by mask shortcuts | **closed** | B 0.9602, C 0.593, D passes |
+| 5 does anything transport across centres | **open** | DDTI and TN3K both fail and stand. Jiaxing yields nothing either way: our pipeline is at chance on it in-domain (0.5345 capped, 0.4957 uncapped) and so is a frozen probe (0.5622), while cropping and higher resolution were tested and made it no better. The one literature number that beats these comes from an unstated protocol, and dropping patient grouping is worth +0.1206 on this cohort. Fusion itself remains untested externally -- no public cohort has TI-RADS *and* pathology except Stanford cine-clip, which has 17 malignant nodules |
+| 6 is SOTA inflated by mask shortcuts | **closed, and reopened wider** | B 0.9602, C 0.593, D passes -- masks and calipers specifically are cleared. But a frozen ImageNet probe with no thyroid training scores 0.7776 on ThyroidXL against 0.5622 on Jiaxing, which the mask and caliper controls do not explain and do not exclude |
 
 ## Why the design is deliberately plain
 

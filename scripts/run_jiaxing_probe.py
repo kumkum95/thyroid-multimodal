@@ -45,8 +45,8 @@ from src.model import build_backbone
 
 
 @torch.no_grad()
-def embed(df, size: int, batch: int, device, crop: bool = False
-          ) -> tuple[np.ndarray, np.ndarray, list]:
+def embed(df, size: int, batch: int, device, crop: bool = False,
+          level: str = "patient") -> tuple[np.ndarray, np.ndarray, list]:
     """Patient-level mean of frozen ImageNet features."""
     from PIL import Image
 
@@ -75,8 +75,17 @@ def embed(df, size: int, batch: int, device, crop: bool = False
             print(f"    {start}/{len(paths)} images", flush=True)
 
     order = sorted(feats)
-    X = np.stack([np.mean(feats[p], axis=0) for p in order])
     labels = df.groupby(S.PATIENT_ID)[S.LABEL].first()
+
+    if level in ("image", "image-grouped"):
+        # One row per frame, and the patient id is returned as the group key so
+        # the caller can choose to ignore it. Ignoring it is the leak.
+        X = np.stack([v for p in order for v in feats[p]])
+        y = np.array([labels[p] for p in order for _ in feats[p]])
+        groups = [p for p in order for _ in feats[p]]
+        return X, y, groups
+
+    X = np.stack([np.mean(feats[p], axis=0) for p in order])
     y = labels.reindex(order).to_numpy()
     return X, y, order
 
@@ -94,6 +103,13 @@ def main() -> None:
     ap.add_argument("--crop", action="store_true",
                     help="crop the scan region out of the frame first "
                          "(src/uscrop.py)")
+    ap.add_argument("--split-level", default="patient",
+                    choices=["patient", "image-grouped", "image"],
+                    help="patient: mean-pooled, one row per patient. "
+                         "image-grouped: one row per frame, still grouped by "
+                         "patient. image: one row per frame with grouping OFF "
+                         "-- a patient's frames straddle the split, which "
+                         "leaks; included only to size that leak")
     ap.add_argument("--tag", default=None, help="output filename stem")
     ap.add_argument("--out", default="outputs/jiaxing")
     ap.add_argument("--image-size", type=int, default=256)
@@ -114,14 +130,35 @@ def main() -> None:
     print(f"  {args.cohort}: embedding {len(df)} images on {device} "
           f"at {args.image_size}px, crop={args.crop}", flush=True)
     X, y, order = embed(df, args.image_size, args.batch_size, device,
-                        crop=args.crop)
+                        crop=args.crop, level=args.split_level)
     print(f"  {X.shape[0]} patients, {X.shape[1]}-d, prevalence {y.mean():.4f}")
 
-    # Grouping is per patient; one patient is one row here, so the group key is
-    # the row itself. Kept explicit so the protocol matches the rest of the repo.
+    # Three protocols, and the differences between them are the measurement.
+    #
+    #   patient        one row per patient (features mean-pooled), grouped --
+    #                  the protocol used everywhere else in this repo
+    #   image-grouped  one row per FRAME, still grouped by patient, so a
+    #                  patient's frames stay on one side of the split. Honest,
+    #                  and isolates "scoring frames" from "leaking patients"
+    #   image          one row per frame, grouping DISABLED. A patient's nine
+    #                  frames land on both sides. This is the leak, included
+    #                  only to measure how big it is on this cohort
+    #
+    # At patient level one patient is already one row, so arange() is the
+    # patient key. At image level `order` carries each frame's patient.
+    if args.split_level == "image-grouped":
+        codes = {p: i for i, p in enumerate(dict.fromkeys(order))}
+        groups = np.array([codes[p] for p in order])
+        print(f"  image-grouped: {len(y)} frames, {len(codes)} patient groups")
+    elif args.split_level == "image":
+        groups = np.arange(len(y))
+        print(f"  image-level: {len(y)} frames, grouping DISABLED (leaky)")
+    else:
+        groups = np.arange(len(y))
+
     cv = StratifiedGroupKFold(n_splits=args.folds, shuffle=True, random_state=0)
     oof = np.zeros(len(y), dtype=float)
-    for tr, te in cv.split(X, y, groups=np.arange(len(y))):
+    for tr, te in cv.split(X, y, groups=groups):
         scaler = StandardScaler().fit(X[tr])
         clf = LogisticRegression(max_iter=2000, C=0.1)
         clf.fit(scaler.transform(X[tr]), y[tr])
@@ -134,7 +171,9 @@ def main() -> None:
         "probe": "frozen ImageNet efficientnet_b0 + logistic regression",
         "crop": bool(args.crop),
         "image_size": int(args.image_size),
-        "n_patients": int(len(y)),
+        "split_level": args.split_level,
+        "n_rows": int(len(y)),
+        "n_patients": int(len(set(order))),
         "prevalence": round(float(y.mean()), 4),
         "grouped_cv_auc": round(auc, 4),
     }
@@ -143,7 +182,9 @@ def main() -> None:
         summary["probe_minus_transfer"] = round(auc - 0.5483, 4)
 
     tag = args.tag or (
-        f"{args.cohort}_probe_{args.image_size}" + ("_crop" if args.crop else "")
+        f"{args.cohort}_probe_{args.image_size}"
+        + ("_crop" if args.crop else "")
+        + ("" if args.split_level == "patient" else f"_{args.split_level}")
     )
     (out_dir / f"{tag}.json").write_text(json.dumps(summary, indent=2))
     print(json.dumps(summary, indent=2))
