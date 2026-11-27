@@ -45,20 +45,29 @@ from src.model import build_backbone
 
 
 @torch.no_grad()
-def embed(df, size: int, batch: int, device) -> tuple[np.ndarray, np.ndarray, list]:
+def embed(df, size: int, batch: int, device, crop: bool = False
+          ) -> tuple[np.ndarray, np.ndarray, list]:
     """Patient-level mean of frozen ImageNet features."""
     from PIL import Image
+
+    from src.uscrop import crop_image
 
     backbone, dim = build_backbone("efficientnet_b0", pretrained=True)
     backbone = backbone.to(device).eval()
     tf = build_transforms(DataConfig(image_size=size), train=False)
+
+    def load(path: str) -> Image.Image:
+        im = Image.open(path)
+        if crop:
+            im = crop_image(im)
+        return im.convert("RGB")
 
     feats: dict[str, list] = {}
     paths = df[S.IMAGE_PATH].tolist()
     pids = df[S.PATIENT_ID].tolist()
     for start in range(0, len(paths), batch):
         chunk = paths[start:start + batch]
-        batch_t = torch.stack([tf(Image.open(p).convert("RGB")) for p in chunk])
+        batch_t = torch.stack([tf(load(p)) for p in chunk])
         out = backbone(batch_t.to(device)).float().cpu().numpy()
         for pid, vec in zip(pids[start:start + batch], out):
             feats.setdefault(pid, []).append(vec)
@@ -74,7 +83,18 @@ def embed(df, size: int, batch: int, device) -> tuple[np.ndarray, np.ndarray, li
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", default="data/jiaxing_raw")
+    ap.add_argument("--data", default=None,
+                    help="defaults per --cohort")
+    ap.add_argument("--cohort", default="jiaxing",
+                    choices=["jiaxing", "thyroidxl"],
+                    help="thyroidxl runs the SAME probe on the home cohort, "
+                         "which is the only way to read a Jiaxing probe score: "
+                         "it says what generic ImageNet features are worth here")
+    ap.add_argument("--split", default="test", help="thyroidxl split")
+    ap.add_argument("--crop", action="store_true",
+                    help="crop the scan region out of the frame first "
+                         "(src/uscrop.py)")
+    ap.add_argument("--tag", default=None, help="output filename stem")
     ap.add_argument("--out", default="outputs/jiaxing")
     ap.add_argument("--image-size", type=int, default=256)
     ap.add_argument("--batch-size", type=int, default=32)
@@ -84,10 +104,17 @@ def main() -> None:
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    df = load_cohort(args.data)
+    if args.cohort == "jiaxing":
+        df = load_cohort(args.data or "data/jiaxing_raw")
+    else:
+        from src import data as D
+        df = D.load_thyroidxl(args.data or "data/thyroidxl_images", args.split)
+
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"  embedding {len(df)} images on {device}", flush=True)
-    X, y, order = embed(df, args.image_size, args.batch_size, device)
+    print(f"  {args.cohort}: embedding {len(df)} images on {device} "
+          f"at {args.image_size}px, crop={args.crop}", flush=True)
+    X, y, order = embed(df, args.image_size, args.batch_size, device,
+                        crop=args.crop)
     print(f"  {X.shape[0]} patients, {X.shape[1]}-d, prevalence {y.mean():.4f}")
 
     # Grouping is per patient; one patient is one row here, so the group key is
@@ -102,15 +129,23 @@ def main() -> None:
 
     auc = float(roc_auc_score(y, oof))
     summary = {
-        "cohort": "jiaxing",
+        "cohort": args.cohort,
+        "split": args.split if args.cohort == "thyroidxl" else None,
         "probe": "frozen ImageNet efficientnet_b0 + logistic regression",
+        "crop": bool(args.crop),
+        "image_size": int(args.image_size),
         "n_patients": int(len(y)),
         "prevalence": round(float(y.mean()), 4),
         "grouped_cv_auc": round(auc, 4),
-        "m3_transfer_auc": 0.5483,
-        "probe_minus_transfer": round(auc - 0.5483, 4),
     }
-    (out_dir / "jiaxing_probe.json").write_text(json.dumps(summary, indent=2))
+    if args.cohort == "jiaxing":
+        summary["m3_transfer_auc"] = 0.5483
+        summary["probe_minus_transfer"] = round(auc - 0.5483, 4)
+
+    tag = args.tag or (
+        f"{args.cohort}_probe_{args.image_size}" + ("_crop" if args.crop else "")
+    )
+    (out_dir / f"{tag}.json").write_text(json.dumps(summary, indent=2))
     print(json.dumps(summary, indent=2))
 
 
