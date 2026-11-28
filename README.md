@@ -634,6 +634,15 @@ ThyroidXL's benign masks also cluster implausibly tightly: the interquartile
 range of benign solidity is 0.9868–0.9917, a width of 0.005. Hand-traced
 anatomy does not concentrate like that.
 
+**Protocol note, so the comparison is like-for-like.** The solidity figures
+above are 5-fold grouped CV, while the published 0.9939 is fitted on train and
+scored on the official test split. Refitting solidity the published way — one
+logistic regression on the 3,354 train patients, scored once on the 739 test
+patients — gives **0.9864**, the same number to four decimals. The 0.9957 for
+the probe on the bare mask is CV within the test split only, since train
+embeddings were not cached, so treat that one as indicative and the 0.9864 as
+the directly comparable figure.
+
 **What this does and does not establish.** It does not establish intent, and no
 claim of intent is made here: the masks may have been drawn after pathology was
 known, refined against it, or produced by a process nobody documented. What it
