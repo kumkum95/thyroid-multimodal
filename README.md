@@ -18,7 +18,7 @@ Six gaps in the existing work, each mapped to an experiment:
 | 3 | Separated image-derived TI-RADS from exogenous demographics | M4 vs M5 |
 | 4 | Checked performance by sex / age band | subgroup tables |
 | 5 | Tested whether a *fusion* model transports across centres | external validation |
-| 6 | Asked whether reported SOTA is inflated by mask shortcuts | controls A–D |
+| 6 | Asked whether reported SOTA is inflated by mask shortcuts | controls A–F |
 
 ## Results so far
 
@@ -37,12 +37,18 @@ every model fitted on the 3354 train patients. Published comparators in italics.
 | Control B | mask geometry only | 0.9602 [0.947, 0.973] | no |
 | — | mask geometry + TI-RADS | **0.9858** | **no** |
 | *published* | *BioMedCLIP, image + mask* | *0.9939* | yes + mask |
+| Control F | mask **solidity** alone, one scalar | **0.9864** | no |
+| Control F | frozen ImageNet probe on the **mask alone** | **0.9957** | mask only |
 
 Three things follow, none of which required training a vision model:
 
 1. TI-RADS alone (0.9287) beats the published image-only model (0.921).
 2. Mask contour alone (0.9602) beats TI-RADS, significantly: DeLong z = +3.06,
    p = 0.0022. Area alone manages 0.6286, so it is shape, not nodule size.
+   Control F now names the shape feature — solidity, 0.9864 by itself — and
+   shows it is annotation rather than anatomy: it persists at 0.9942 *within*
+   a single TI-RADS category, and vanishes to 0.5808 on another cohort's masks.
+   The probe on the bare mask reaches 0.9957, above the published SOTA.
 3. Contour plus TI-RADS reaches 0.9858 against a published 0.9939 that uses a
    vision-language model over images and masks. The entire learned-vision
    apparatus is worth roughly +0.008 over two human-derived annotations.
@@ -231,10 +237,10 @@ image models are not mainly reading calipers.
 >
 > The cap was chosen on a cohort where it never binds, and it silently removed
 > nearly half the external cohort's evidence while truncating three patients in
-> four. The discarded frames are not redundant copies: ThyroidXL ships
-> nodule-centred crops, Jiaxing ships raw sweep frames complete with scanner
-> UI, depth scale and body marker, so frames differ in whether they show the
-> lesion at all. Dropping frames here can drop the lesion.
+> four. The discarded frames are not redundant copies: ThyroidXL ships frames
+> already cropped to the scan region, Jiaxing ships raw sweep frames complete
+> with scanner UI, depth scale and body marker, so frames differ in whether
+> they show the lesion at all. Dropping frames here can drop the lesion.
 >
 > What settled it was training M3 on Jiaxing in-domain, which should have
 > separated "does not transport" from "architecture too weak." It pooled to
@@ -387,9 +393,18 @@ not three.
 The dataset's own authors reach 0.647–0.805 on these images with Maxpool and
 Meanpool MIL, so the signal is there and the difference is in the pipeline, not
 the data. The obvious suspect was preprocessing, and it is visible by eye:
-ThyroidXL ships tight nodule-centred crops, Jiaxing ships raw scanner
-screenshots — black letterbox, a depth scale down one edge, a measurement
-panel, a body-marker icon — and both are squashed to 256×256.
+ThyroidXL ships frames already cropped to the scan region — uniformly 727×532
+for 91% of patients, no chrome — while Jiaxing ships raw scanner screenshots
+with black letterbox, a depth scale down one edge, a measurement panel and a
+body-marker icon, and both are squashed to 256×256.
+
+One correction to how this was first written here: ThyroidXL's frames are
+scan-region crops, **not** tight nodule crops. Measured against the shipped
+masks the nodule is a median 4.6% of the frame (IQR 2.6–8.8%), and 53% of
+frames have it under 5%. So the cohorts differ in chrome, not in how tightly
+the lesion is framed, and the crop experiment below tests the chrome
+difference only — which is what it was built to do, but the premise was
+stated too strongly.
 
 `src/uscrop.py` crops the scan region out of the frame. Building it took three
 tries, each of which cut off the pathology, and the reason is worth stating:
@@ -504,7 +519,7 @@ that number also permits.
 | 3 endogenous vs exogenous split | **closed** | M5 0.9626 > M3 0.9464, p = 0.00423, gates mixed; M4 vs M5 p = 0.000249 |
 | 4 performance by sex / age band | **closed** | M0-M2 in outputs/week1_real; M3-M6 above -- under-40s worst for every config |
 | 5 does anything transport across centres | **open** | DDTI and TN3K both fail and stand. Jiaxing yields nothing either way: our pipeline is at chance on it in-domain (0.5345 capped, 0.4957 uncapped) and so is a frozen probe (0.5622), while cropping and higher resolution were tested and made it no better. The one literature number that beats these comes from an unstated protocol, and dropping patient grouping is worth +0.1206 on this cohort. Fusion itself remains untested externally -- no public cohort has TI-RADS *and* pathology except Stanford cine-clip, which has 17 malignant nodules |
-| 6 is SOTA inflated by mask shortcuts | **closed, and reopened wider** | B 0.9602, C 0.593, D passes -- masks and calipers specifically are cleared. But a frozen ImageNet probe with no thyroid training scores 0.7776 on ThyroidXL against 0.5622 on Jiaxing, which the mask and caliper controls do not explain and do not exclude |
+| 6 is SOTA inflated by mask shortcuts | **answered: yes** | The masks encode the label. Solidity alone scores 0.9864, holds at 0.9942 *within* TI-RADS 4, and falls to 0.5808 on TN3K's masks, so it is annotation and not margin biology. The frozen probe on the bare mask reaches 0.9957, above the published 0.9939. Any model taking ground-truth masks at inference -- the SOTA takes a segmentation-masked image as its second branch -- is reading an annotation that already encodes the answer. Control E additionally shows ROI-ablation cannot audit this cohort: painting the nodule's shape at a spot that misses it scores 0.9283. Separately, and not explained by masks, an acquisition component survives: non-lesion brightness scores 0.6228 and adds over TI-RADS at p = 0.0036 |
 
 ## Why the design is deliberately plain
 
@@ -558,12 +573,151 @@ out to address. Those two facts together are worth testing:
 - **C — caliper audit.** TN3K and DDTI carry burned-in diameter marks. Quantify
   prevalence by class; inpaint and re-evaluate.
 - **D — label permutation.** Shuffle labels, retrain, confirm AUC → 0.5.
+- **E — lesion ablation.** Delete the nodule, keep everything else, re-probe.
+  Answers "is the score reading the lesion at all?" — and on this cohort it
+  cannot be run the obvious way. See below.
+- **F — mask leak, named.** Reduce each mask to interpretable shape scalars,
+  find which one leaks, then try to kill the finding with a within-TI-RADS
+  test and an independent cohort. `scripts/run_mask_leak_audit.py`.
+
+### F — one scalar beats the radiologist, and it is not biology
+
+Control B established that mask geometry scores 0.9602, above TI-RADS. That is
+compatible with an innocent reading: irregular and lobulated margins *are*
+malignancy signs, and a contour shows them. This control separates that reading
+from the other one.
+
+Start with the strongest single measurement. Feed the frozen ImageNet probe
+**nothing but the mask** — a white blob on a black canvas, no tissue, no
+texture, no pixel of ultrasound — and it scores **0.9957**, above the published
+state of the art of 0.9939. A backbone that has never seen a thyroid, shown
+only the annotation's outline, beats every model in the literature on this
+benchmark. Nothing about thyroid disease explains that; it is a statement about
+the annotation.
+
+The leak is almost entirely **solidity** — contour area divided by convex-hull
+area, so 1.0 is perfectly convex and lower means notched.
+
+| | ThyroidXL train | ThyroidXL test | TN3K test |
+|---|---|---|---|
+| solidity | 0.9844 | **0.9864** | **0.5808** |
+| extent | 0.9604 | 0.9619 | 0.5633 |
+| ellipse IoU | 0.9611 | 0.9605 | 0.5738 |
+| circularity | 0.8721 | 0.8650 | 0.5863 |
+| taller-than-wide | 0.8079 | 0.8039 | 0.6139 |
+| *area fraction* | *0.6181* | *0.6279* | *0.6648* |
+| *perimeter* | *0.5673* | *0.5798* | *0.6464* |
+
+Read the last two rows first. **Size** behaves identically in both cohorts, at
+roughly 0.6 — that is the genuine, modest diagnostic value of how big a nodule
+is. Every **shape-regularity** feature, by contrast, is ~0.96 in ThyroidXL and
+~0.57 in TN3K. Even taller-than-wide, a real ACR TI-RADS criterion, reads 0.80
+here against 0.61 in TN3K, and 0.61 is what the clinical literature supports.
+
+Three reasons this is not margin biology:
+
+1. **Magnitude.** A single scalar off the annotation (0.9864) beats the full
+   radiologist assessment (0.9287), our trained image model (0.9421), and the
+   published image-only SOTA (0.921). Irregular margin is one of five ACR
+   criteria and nothing in the literature puts it near 0.98 on its own.
+2. **It is strongest where the radiologist saw no difference.** Holding
+   TI-RADS fixed, solidity still separates: **0.9942 within the 215 TR4
+   patients**, 0.9695 within the 297 TR5 patients. Added on top of TI-RADS,
+   χ² = 320 on 1 df, p = 1.4e-71. Whatever the contour knows, the radiologist
+   who graded the same image did not.
+3. **It does not survive a change of annotator.** Identical code on TN3K's 614
+   test masks gives 0.5808, with benign 0.9842 against malignant 0.9836 — the
+   distributions coincide. A property of thyroid cancer would travel. A
+   property of one annotation process would not.
+
+ThyroidXL's benign masks also cluster implausibly tightly: the interquartile
+range of benign solidity is 0.9868–0.9917, a width of 0.005. Hand-traced
+anatomy does not concentrate like that.
+
+**What this does and does not establish.** It does not establish intent, and no
+claim of intent is made here: the masks may have been drawn after pathology was
+known, refined against it, or produced by a process nobody documented. What it
+establishes is measurable and enough — in this release a contour predicts
+pathology better than the image, better than the radiologist, and better than
+any published model of either. The consequence is concrete, because the current
+SOTA (0.9939) feeds a *segmentation-masked image* as its second branch. If those
+masks are ground truth at inference, that headline is substantially reading an
+annotation that already encodes the answer. Whether the leak reaches deployment
+turns on whether its test-time masks are predicted instead — which cannot be
+settled from the data, only from the paper, and is the question to put to it.
+
+### E — you cannot ablate the lesion on this cohort
+
+The standard probe for "is the model reading the lesion?" is to paint the ROI
+out and re-measure. Run against the frozen-ImageNet probe's 0.7776 baseline,
+every version of that move *raised* the score:
+
+| arm | AUC | what the fill leaves behind |
+|---|---|---|
+| baseline, untouched | 0.7776 | — |
+| copy-fill: paste real texture from elsewhere | 0.8190 | a faint seam |
+| flat grey fill over the nodule | 0.9146 | a hard contour |
+| flat fill of the same shape, moved off the nodule | 0.9283 | contour, lesion intact |
+| Telea inpainting | 0.9534 | a radial starburst tracing the mask |
+| everything *except* the lesion flattened | 0.9791 | contour plus lesion |
+| the mask alone on a black canvas | **0.9957** | nothing but the contour |
+| label permutation (harness check) | 0.4931 | — |
+
+The ordering is by how much contour each method leaves, not by how much anatomy
+it removes. The decisive row is the third: a flat patch of the nodule's shape
+painted at a location that **misses** the nodule (mean IoU 0.053) scores 0.9283,
+as high as painting over the nodule itself. The silhouette is the signal, and it
+does not matter where you put it — which follows directly from control F.
+
+So control E returns a negative result about method rather than about the model:
+**on a dataset whose masks leak, mask-based occlusion measures the mask.** Any
+paper reporting that its ROI-ablation "confirmed the model uses the lesion"
+needs to show its fill does not draw one. The question control E was built to
+ask had to be answered by instruments that never touch a mask (next section),
+and the permutation arm at 0.4931 confirms the harness itself is sound.
+
+### What is left once masks are excluded
+
+Control E forced the original question -- how much of the frozen probe's 0.7776
+is the lesion? -- onto instruments that never touch a mask. Three of them, all
+patient-level grouped CV on the 739 test patients:
+
+| instrument | AUC |
+|---|---|
+| frozen ImageNet probe, full frames (reference) | 0.7776 |
+| **global intensity statistics only** (no shape, no lesion) | **0.6357** |
+| brightness of pixels strictly **outside** the nodule mask | **0.6228** |
+| frame dimensions, file sizes, frame counts — *no pixel values at all* | 0.5570 |
+| frames per patient alone | 0.5197 |
+
+Non-lesion brightness is not a restatement of the lesion. It survives
+conditioning on the radiologist: added on top of thermometer-encoded TI-RADS it
+gives χ² = 8.49, p = 0.0036, and malignant cases are **8.0 grey levels darker**
+in non-lesion tissue (Welch p = 1.0e-06). The direction of the effect is the
+part that should worry anyone: the nodule's *absolute* brightness predicts
+better (0.6822) than its *gain-invariant contrast* against surrounding tissue
+(0.6348), which is backwards from the physiology — hypoechogenicity is defined
+relative to parenchyma, so a gain-invariant measure should win if the signal
+were echogenicity. It losing points at exposure, preset or gain.
+
+The honest limit on this one: "outside the nodule" still contains thyroid
+parenchyma, which can be genuinely abnormal in malignancy. So this establishes
+that label-correlated signal exists outside the segmented lesion, not that the
+signal is purely an acquisition artefact. Those two remain separable only with
+scanner or acquisition metadata the release does not ship.
+
+The probe itself is about half radiologist. It correlates with TI-RADS at
+Spearman ρ = 0.532, and within the two adequately powered strata it falls to
+0.6024 (TR4) and 0.6015 (TR5) while still adding over TI-RADS (χ² = 7.88,
+p = 0.005). So 0.7776 decomposes into morphology a radiologist would also name,
+plus a residual of roughly 0.60 that TI-RADS does not capture and that the
+non-mask instruments above locate partly in exposure.
 
 ## Cohorts
 
 | Role | Cohort | Size | Clinical fields |
 |---|---|---|---|
-| Train / internal test | ThyroidXL | 11,545 img / 4,093 pts | age, sex, TI-RADS, pathology |
+| Train / internal test | ThyroidXL | 11,635 img / 4,093 pts | age, sex, TI-RADS, pathology |
 | External 1 | DDTI | ~300–400 cases | age, sex, TI-RADS, + Bethesda |
 | External 2 | Stanford AIMI Cine-clip | 167 pts (**only 17 malignant**) | age, sex, ACR TI-RADS, histopath |
 | External 3 | Sci Data 2024 (figshare) | 8,508 img / 842 cases | metadata CSV — **fields unverified** |
@@ -572,7 +726,11 @@ The clinical vector is fixed at `{age, sex, TI-RADS}` because that is the
 **intersection** of fields available in training and in every external cohort.
 Reaching for anything richer breaks external validation.
 
-Official ThyroidXL split: train 3,275 pts / 9,541 img · test 739 pts / 2,094 img.
+Official ThyroidXL split: train 3,354 pts / 9,541 img · test 739 pts / 2,094 img.
+Counted from the shipped CSVs, not from the dataset card: the card's "3,275
+train patients" and "11,545 images" do not reconcile with its own 4,093-patient
+total, and 9,541 + 2,094 = 11,635. Patient ids do not collide across the two
+splits (overlap is exactly 0), so the counts here are the ones to use.
 
 ## Layout
 

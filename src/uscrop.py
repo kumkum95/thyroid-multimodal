@@ -1,8 +1,13 @@
 """Crop the ultrasound scan region out of a raw scanner screenshot.
 
-Why this exists. ThyroidXL ships tight nodule-centred crops; Jiaxing ships
-whole-screen captures with a black letterbox, a depth scale down one edge, a
-measurement text panel and a body-marker icon. Both are then resized to a
+Why this exists. ThyroidXL ships frames already cropped to the scan region
+(uniformly 727x532 for 91% of patients, no chrome); Jiaxing ships whole-screen
+captures with a black letterbox, a depth scale down one edge, a measurement
+text panel and a body-marker icon.
+
+Correction to an earlier version of this docstring: ThyroidXL's frames are NOT
+tight nodule crops. Measured against its shipped masks the nodule is a median
+4.6% of the frame, so the two cohorts differ in chrome, not in lesion framing. Both are then resized to a
 square for the backbone. The hypothesis this module was built to test is that
 the chrome, and the share of the frame it occupies, is why the pipeline sits at
 chance on Jiaxing.

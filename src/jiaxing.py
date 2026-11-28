@@ -63,9 +63,10 @@ is recorded here rather than left to be rediscovered. Measured:
 A max_images=6 bag cap therefore discards 0.4% of ThyroidXL's images and 43% of
 Jiaxing's. The cap was tuned where it never binds and silently throws away
 nearly half the evidence where it does. It is not a redundancy filter either:
-ThyroidXL's images are nodule-centred crops, while Jiaxing ships raw sweep
-frames complete with scanner UI, depth scale and body marker, so a given frame
-may contain no nodule at all. Dropping frames here drops the lesion.
+ThyroidXL's images are already cropped to the scan region, while Jiaxing ships
+raw sweep frames complete with scanner UI, depth scale and body marker, so a
+given frame may contain no nodule at all. Dropping frames here drops the
+lesion.
 
 The first in-domain run used the cap and pooled to AUC 0.5345 [0.494, 0.574],
 indistinguishable from the 0.5483 it had transferred at and from chance. That
