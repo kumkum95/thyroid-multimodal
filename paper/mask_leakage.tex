@@ -201,84 +201,138 @@ benchmarks that ship masks, and Section~\ref{sec:conclusion} concludes.
 \section{Related Work}
 \label{sec:related}
 
+Three strands bear on this paper: the patient-level classifiers built on this
+benchmark and what they consume at inference; the evidence that a binary region
+can leak a class label; and the controls the field applies to rule such leakage
+out.
+
 \subsection{Mask-conditioned patient-level classification}
 
 ThyroidXL \cite{thyroidxl} is the first public thyroid ultrasound collection
-with pathology-confirmed labels, pixel-level lesion masks and a patient-level
-official split, and its own classification baselines are image-level models
-aggregated to the patient by weighted majority voting. Sherif \emph{et al.}
-\cite{rcaf} were the first to decide at the patient level on that split, fusing
-a lesion-masked branch with a whole-frame context branch through a learned gate
-and aggregating frames by attention-based multiple-instance learning
-\cite{abmil}. Subsequent work has elaborated the region set rather than removed
-the dependency: four morphologically derived evidence regions in MR-MIL
-\cite{mrmil}, an explicit size-scaled margin ring in MAG-MIL \cite{magmil}.
+with pathology-confirmed labels, pixel-level lesion masks and an official split
+defined at the patient level. Its own classification baselines are image-level
+models aggregated to the patient by weighted majority voting. Sherif \emph{et
+al.} \cite{rcaf} were the first to decide at the patient level on that split,
+fusing a lesion-masked branch with a whole-frame context branch through a
+learned gate and aggregating frames by attention-based multiple-instance
+learning \cite{abmil}. Subsequent work has elaborated the region set rather than
+removed the dependency: four morphologically derived evidence regions in MR-MIL
+\cite{mrmil}, an explicit size-scaled margin ring in MAG-MIL \cite{magmil}. The
+two latter are our own, which is why this paper audits them alongside everyone
+else's.
 
-Every one of these consumes a mask at inference. Where the mask is predicted
-rather than drawn, the dependency is on a segmenter; where it is the shipped
-ground truth, it is on the annotation. The distinction is routinely recorded.
-Zhang \emph{et al.} \cite{dictionary} tabulate their ThyroidXL comparators by
-mask access, labelling the ground-truth-mask condition \emph{Oracle}, and their
-figures are instructive: methods requiring ground-truth masks at inference reach
-99.21 and 98.90, the best image-only method reaches 94.98, and the same radiomic
-pipeline driven by predicted masks reaches 87.41. The premise that a
-ground-truth mask is not a fair input is therefore already accepted. What has
-not been measured is how much of that four-point advantage is the outline
-carrying the diagnosis.
+Every one of these consumes a mask at inference. Where the mask is predicted,
+the dependency is on a segmenter; where it is the shipped ground truth, the
+dependency is on the annotation. That distinction is already recorded in the
+literature. Zhang \emph{et al.} \cite{dictionary} tabulate their ThyroidXL
+comparators by mask access and label the ground-truth-mask condition
+\emph{Oracle}, and their figures are instructive: methods requiring
+ground-truth masks at inference reach 99.21 and 98.90, the best image-only
+method reaches 94.98, and the same radiomic pipeline driven by predicted masks
+reaches 87.41. The premise that a ground-truth mask is not a fair input is
+therefore not ours and is not in dispute. What has not been measured is how much
+of that four-point advantage is the outline carrying the diagnosis rather than
+the outline pointing at the tissue.
 
-Salama \emph{et al.} \cite{rlar} avoid the dependency, using ground-truth masks
-only as a training-time signal and taking the image alone at inference, and
-state the concern directly: a sequential segment-then-classify pipeline is a
-widespread engineering choice whose cost is unexamined. Neither they nor any
-other work on this benchmark reports a TIRADS diagnostic baseline, although the
-dataset ships TIRADS grades.
+Salama \emph{et al.} \cite{rlar} avoid the dependency altogether, using
+ground-truth masks only as a training-time signal and taking the image alone at
+inference, and they state the concern directly: segment-then-classify is a
+widespread engineering choice whose cost is unexamined. Separately, and although
+the dataset ships ACR TIRADS \cite{tirads} grades, no work on this benchmark
+reports TIRADS as a diagnostic baseline. A learned model is thus never placed
+against the instrument a radiologist would actually use, which is the comparison
+that makes the magnitude of the result in Section~\ref{sec:results}
+interpretable.
 
-\subsection{Shortcut learning and leakage through masks}
+\subsection{Leakage through the shape of a region}
 
-That a binary mask can leak the class label is established. Rong \emph{et al.}
-\cite{road} state in ROAD that attribution-evaluation results are strongly
-affected by information leakage through the shape of the removed pixels rather
-than their values, name the mechanism \emph{class information leakage}, and
-demonstrate it with a network trained on masks alone, with no pixel values,
-reaching close to 80\% on CIFAR-10 against about 85\% for the same network on
-full images. We make no claim of priority on the concept and cite it as the
-origin.
+That a binary region can leak the class label is established, and we claim no
+priority on the idea. Rong \emph{et al.} \cite{road} state in ROAD that
+attribution-evaluation results are strongly affected by information leaking
+through the \emph{shape} of the removed pixels rather than their values, name
+the mechanism \emph{class information leakage}, and demonstrate it with a
+network trained on masks alone, with no pixel values, reaching close to 80\% on
+CIFAR-10 against about 85\% for the same network on full images.
 
-Our setting differs from ROAD's in ways that matter for a clinical benchmark.
-ROAD perturbs \emph{attribution} maps produced by saliency methods, as part of
-evaluating those methods, and its concern is that a shape-leaking explanation is
-scored too favourably. The masks here are expert human annotations shipped as
-ground truth and consumed as model input by published diagnostic work. ROAD
-treats the mask as an opaque region and does not ask which geometric property
-carries the information; it has no annotator, no second cohort, and no
-permutation control, so the question of whether the correlation was introduced
-at annotation time cannot be posed in its setting.
-
-The earlier ROAR benchmark \cite{roar} established the adjacent and more general
-point that removing pixels moves the input off the training distribution, so a
-performance drop may measure the shift rather than lost information, and
-answered it by retraining. Its artefact concern is explicitly the fill value;
-it does not discuss outline or silhouette effects.
+Our setting differs from theirs in the respects that matter for a clinical
+benchmark. ROAD perturbs \emph{attribution} maps produced by saliency methods,
+in the course of evaluating those methods, and its worry is that a shape-leaking
+explanation is scored too favourably. The regions here are expert human
+annotations, shipped as ground truth and consumed as model input by published
+diagnostic work; the leak is therefore a property of a dataset rather than of an
+explanation method. ROAD also treats the region as opaque and does not ask which
+geometric property carries the information, and having neither an annotator nor
+a second cohort it cannot pose the question of whether the correlation was
+introduced at annotation time. That question is the one a benchmark's users need
+answered.
 
 In medical imaging, Sourget \emph{et al.} \cite{maskoftruth} report the symptom
-we observe without diagnosing it: on chest X-ray and eye fundus images, models
-trained on full images perform well on images with the region of interest
-removed, better than on images containing only the region of interest. Their own
-table carries the evidence. On the glaucoma cohort, removing the optic disc
-along its precise mask boundary gives AUC 0.58 while removing it along a
-bounding box gives 0.44, and they note that a bounding box is important
-precisely because it removes shape information. A 0.14 gap attributable to the
-retained outline is reported and left unexplained, and the fill value used for
-removed pixels is not stated anywhere in the article. Nataraj \emph{et al.}
-\cite{extent} name the general phenomenon \emph{extent leakage} for label
-information computed from the very mask a model is scored against, in a
-text-prompted segmentation setting where the leaking quantity is lesion area; we
-adopt their term.
+without diagnosing it: on chest X-ray and eye fundus images, models trained on
+full images perform well on images with the region of interest removed, better
+than on images containing only the region of interest. Their own table carries
+the evidence. On the glaucoma cohort, removing the optic disc along its precise
+mask boundary gives AUC 0.58, while removing it along a bounding box gives 0.44
+-- and they note that the bounding box matters precisely because it removes
+shape information. A gap of 0.14 attributable to the retained outline is
+reported and left unexplained, and the fill value used for the removed pixels is
+not stated anywhere in the article. Nataraj \emph{et al.} \cite{extent} name the
+general phenomenon \emph{extent leakage}, for label information computable from
+the very mask a model is scored against, in a text-prompted segmentation setting
+where the leaking quantity is lesion area; we adopt their term.
 
-What is missing from all of it is a measurement at the source: whether the
-expert annotations distributed with a clinical benchmark encode the diagnosis in
-their shape, how much, through which property, and whether it survives a change
-of annotator.
+\subsection{Controls, and what they are able to detect}
+
+The two established remedies both act on the fill. ROAR \cite{roar} establishes
+that deleting pixels moves the input off the training distribution, so that a
+performance drop may measure the shift rather than lost information, and answers
+it by retraining on the ablated data; its stated artefact is the fill value, and
+it does not discuss outline effects. ROAD's noisy linear imputation
+\cite{road} replaces removed pixels by a weighted average of their neighbours
+with added noise, which suppresses both the distribution shift and the hard
+boundary a flat fill creates. Both are calibrated against the fill, and neither
+can help when the leaking quantity is the choice of region itself: a region
+painted in any colour still leaves its own contour behind. Section~\ref{sec:results}
+reports what this costs on a cohort where the contour predicts the label.
+
+The remedy specific to a suspected shortcut is a permutation, and permutations
+are reported on this benchmark: masks are shuffled among the frames of a patient
+and the resulting loss is small, which is read as evidence that the model does
+not depend on mask integrity \cite{rcaf,mrmil}. A permutation is a control for
+leakage only if it moves the label with respect to the object permuted, and this
+one does not: within a patient, every mask carries that patient's own label, so
+the shuffle destroys image--mask correspondence and leaves the mask--label
+association untouched. Section~\ref{sec:methods} shows the stronger version of
+this -- that under patient-level pooling with a separate mask branch the
+within-patient arm is exactly the identity -- and supplies the differential that
+replaces it.
+
+\begin{table}[t]
+\caption{Controls applied in the work above. A shape-only baseline measures the
+leak directly, a change of annotator separates annotation from anatomy, and a
+label-moving permutation detects the leak inside a trained model.}
+\label{tab:controls}
+\centering
+\begin{tabular}{lccc}
+\toprule
+ & shape-only & second & label-moving \\
+ & baseline & annotator & permutation \\
+\midrule
+ROAR \cite{roar}                 & no  & no  & no \\
+ROAD \cite{road}                 & yes & no  & no \\
+Mask of truth \cite{maskoftruth} & no  & no  & no \\
+Extent leakage \cite{extent}     & no  & no  & no \\
+ThyroidXL methods \cite{rcaf,mrmil,magmil} & no & no & within-patient \\
+This paper                       & yes & yes & between-patient \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:controls} states the position compactly. The leakage literature
+has the mechanism and no permutation control; the work on this benchmark has a
+permutation control that cannot reach the mechanism; and nobody has measured the
+quantity that settles the matter, which is what one expert annotation set gives
+away by itself and whether a different set of annotators gives away the same
+thing.
 
 \section{Materials and Methods}
 \label{sec:methods}
