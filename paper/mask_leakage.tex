@@ -1,0 +1,789 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{The Annotation Knows the Answer: Mask Shape Leakage\\
+in a Public Thyroid Ultrasound Benchmark}
+
+\author{
+\IEEEauthorblockN{Kumkum}
+\IEEEauthorblockA{\textit{Computer Science \& Engineering} \\
+\textit{Graphic Era Deemed to be University}\\
+Dehradun, India \\
+Kumkumkashnyal@gmail.com}
+\and
+\IEEEauthorblockN{Manoj Diwakar}
+\IEEEauthorblockA{\textit{Computer Science \& Engineering} \\
+\textit{Graphic Era Deemed to be University}\\
+Dehradun, India \\
+dr.manojdiwakar@geu.ac.in}
+\and
+\IEEEauthorblockN{Rishabh Mehan}
+\IEEEauthorblockA{\textit{Computer Science \& Engineering} \\
+\textit{New York Institute of Technology}\\
+U.S.A. \\
+rishabhmehan@gmail.com}
+\and
+\IEEEauthorblockN{Upendra Singh}
+\IEEEauthorblockA{\textit{Computer Science \& Engineering} \\
+\textit{Graphic Era Deemed to be University}\\
+Dehradun, India \\
+aswal\_upendra.cse@geu.ac.in}
+\and
+\IEEEauthorblockN{Prabhishek Singh}
+\IEEEauthorblockA{\textit{SCET} \\
+\textit{Bennett University}\\
+Greater Noida, India \\
+prabhisheksingh88@gmail.com}
+\and
+\IEEEauthorblockN{Neeraj Kumar Pandey}
+\IEEEauthorblockA{\textit{Computer Science \& Engineering} \\
+\textit{Graphic Era Deemed to be University}\\
+Dehradun, India \\
+neerajpandey.cse@geu.ac.in}
+}
+
+\maketitle
+
+\begin{abstract}
+A segmentation mask drawn by an expert who already knows the diagnosis is not a
+neutral model input. On ThyroidXL, a public thyroid ultrasound benchmark that
+ships pixel lesion masks with an official patient-level split, we show that the
+masks encode the pathology label in their outline. A frozen ImageNet encoder
+with no thyroid training, shown nothing but the binary mask on a black canvas
+-- no tissue, no texture, no pixel of ultrasound -- separates benign from
+malignant at ROC-AUC 0.9957 on the 739 held-out patients, against 0.7776 for
+the same encoder on the frames themselves. One interpretable scalar, mask
+solidity, reaches 0.9864, above the dataset's own TIRADS grade on the identical
+patients (0.9287; DeLong $z=6.24$, $p=4.5\times10^{-10}$) and still 0.9942
+inside TIRADS category 4 alone, where the radiologist recorded no difference to
+find. Measured by the same code on TN3K, an independent cohort with different
+annotators, solidity falls to 0.5808, a cohort gap of $+0.4057$ (95\% CI
+$+0.3574$ to $+0.4514$). The effect is therefore a property of one annotation
+process and not of nodule margin biology. We further show that the
+mask-shuffling control in current use cannot detect this: permuting masks
+within a patient preserves the mask--label association entirely, and under
+patient-level pooling with a separate mask branch it is provably the identity.
+Replacing it with a between-patient permutation costs 0.2316 ROC-AUC where the
+within-patient arm costs nothing. We re-read our own previously reported
+mask-robustness figures under this analysis, show that occlusion ablation is
+unavailable in principle on such a cohort, and state what published results on
+this benchmark can and cannot be taken to mean.
+\end{abstract}
+
+\begin{IEEEkeywords}
+thyroid ultrasound, shortcut learning, annotation leakage, segmentation masks,
+benchmark evaluation, permutation controls
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+Patient-level thyroid ultrasound classification has converged quickly on a
+single public benchmark and on a single architectural idea. ThyroidXL
+\cite{thyroidxl} supplies 11\,635 expert-annotated frames from 4093 patients
+with pathology-confirmed labels, pixel lesion masks and an official split
+defined at the patient level, and the methods built on it overwhelmingly
+condition on those masks: a lesion-masked branch fused with a context branch
+\cite{rcaf}, four morphologically derived evidence regions \cite{mrmil}, a
+lesion--context--margin decomposition \cite{magmil}. Reported patient-level
+ROC-AUC on the official test split now sits above 0.99.
+
+This paper asks what those masks are worth, and answers it with the measurement
+that the question invites: give a classifier the mask and nothing else.
+
+A frozen ImageNet-pretrained EfficientNet-B0, never trained on thyroid data,
+shown a white blob on a black canvas with every ultrasound pixel removed,
+reaches ROC-AUC 0.9957 on the 739 held-out patients. The same encoder on the
+unmodified frames reaches 0.7776. Whatever is happening, it is not that the
+outline helps the network read the tissue. The outline is sufficient on its own,
+and the tissue is close to irrelevant beside it.
+
+Three consequences follow, and they are the structure of this paper.
+
+First, the leak is a specific and interpretable geometric property. Reducing
+each mask to standard shape scalars locates it almost entirely in
+\emph{solidity}, the ratio of contour area to convex-hull area, which by itself
+scores 0.9864 -- above the dataset's own TIRADS grade on the same patients, and
+above every published image-only result on this benchmark. Margin irregularity
+is one of five ACR TIRADS criteria \cite{tirads} and its published discriminative
+value is nowhere near this. A single number cannot out-diagnose the radiologist
+who assigned the grade unless it carries information the grade does not.
+
+Second, it belongs to the annotation and not to the anatomy. Two tests
+separate those readings. Held inside TIRADS category 4, where the radiologist
+assessed margin among everything else and recorded no distinction, solidity
+rises to 0.9942. Measured by identical code on TN3K \cite{tn3k}, an independent
+cohort annotated by different people, it falls to 0.5808. Nodule shape that
+discriminates malignancy at 0.98 in one release and 0.58 in another is not a
+property of thyroid cancer.
+
+Third, and this is the part with consequences beyond one dataset, the control
+the field currently uses to rule this out cannot see it. Mask-shuffling probes
+permute masks among the frames of each patient \cite{rcaf,mrmil}. Every one of
+those masks carries that patient's own label, so the permutation destroys
+image--mask correspondence while leaving the mask--label association perfectly
+intact. A control that never moves the label cannot detect a label leak. We show
+that under patient-level pooling with a separate mask branch the within-patient
+arm is not merely weak but exactly the identity, and we supply the differential
+that does measure the leak.
+
+Our contributions are as follows.
+
+\begin{itemize}
+\item We measure, on a public benchmark, what the shipped expert annotations
+      give away by themselves: ROC-AUC 0.9957 from mask shape with no image
+      content, and 0.9864 from one interpretable scalar, both above the
+      radiologist's own grade on the identical patients.
+\item We separate annotation from anatomy with a within-stratum test and an
+      independent-cohort test, and report the cohort difference with bootstrap
+      confidence intervals that exclude zero by a wide margin.
+\item We show that within-patient mask permutation has exactly zero power
+      against mask-shape leakage under patient-level pooling, give the proof,
+      and replace it with a two-shuffle differential that isolates label
+      transfer from localisation value.
+\item We re-read our own previously published mask-robustness evidence
+      \cite{mrmil} under this analysis rather than only that of others, and we
+      show that region-occlusion ablation cannot audit a cohort of this kind at
+      all, because the information leaks through the choice of region rather
+      than through the fill.
+\end{itemize}
+
+We are explicit about what this paper does not establish. It does not show that
+any particular published model fails in deployment, it does not establish how
+the correlation entered the annotation, and it does not attribute intent. It
+shows that on this release a contour predicts pathology better than the image,
+better than the radiologist, and better than any published model of either, and
+that the standard control for exactly this failure is structurally unable to
+report it.
+
+\section{Related Work}
+
+\subsection{Mask-conditioned patient-level classification}
+
+ThyroidXL \cite{thyroidxl} is the first public thyroid ultrasound collection
+with pathology-confirmed labels, pixel-level lesion masks and a patient-level
+official split, and its own classification baselines are image-level models
+aggregated to the patient by weighted majority voting. Sherif \emph{et al.}
+\cite{rcaf} were the first to decide at the patient level on that split, fusing
+a lesion-masked branch with a whole-frame context branch through a learned gate
+and aggregating frames by attention-based multiple-instance learning
+\cite{abmil}. Subsequent work has elaborated the region set rather than removed
+the dependency: four morphologically derived evidence regions in MR-MIL
+\cite{mrmil}, an explicit size-scaled margin ring in MAG-MIL \cite{magmil}.
+
+Every one of these consumes a mask at inference. Where the mask is predicted
+rather than drawn, the dependency is on a segmenter; where it is the shipped
+ground truth, it is on the annotation. The distinction is routinely recorded.
+Zhang \emph{et al.} \cite{dictionary} tabulate their ThyroidXL comparators by
+mask access, labelling the ground-truth-mask condition \emph{Oracle}, and their
+figures are instructive: methods requiring ground-truth masks at inference reach
+99.21 and 98.90, the best image-only method reaches 94.98, and the same radiomic
+pipeline driven by predicted masks reaches 87.41. The premise that a
+ground-truth mask is not a fair input is therefore already accepted. What has
+not been measured is how much of that four-point advantage is the outline
+carrying the diagnosis.
+
+Salama \emph{et al.} \cite{rlar} avoid the dependency, using ground-truth masks
+only as a training-time signal and taking the image alone at inference, and
+state the concern directly: a sequential segment-then-classify pipeline is a
+widespread engineering choice whose cost is unexamined. Neither they nor any
+other work on this benchmark reports a TIRADS diagnostic baseline, although the
+dataset ships TIRADS grades.
+
+\subsection{Shortcut learning and leakage through masks}
+
+That a binary mask can leak the class label is established. Rong \emph{et al.}
+\cite{road} state in ROAD that attribution-evaluation results are strongly
+affected by information leakage through the shape of the removed pixels rather
+than their values, name the mechanism \emph{class information leakage}, and
+demonstrate it with a network trained on masks alone, with no pixel values,
+reaching close to 80\% on CIFAR-10 against about 85\% for the same network on
+full images. We make no claim of priority on the concept and cite it as the
+origin.
+
+Our setting differs from ROAD's in ways that matter for a clinical benchmark.
+ROAD perturbs \emph{attribution} maps produced by saliency methods, as part of
+evaluating those methods, and its concern is that a shape-leaking explanation is
+scored too favourably. The masks here are expert human annotations shipped as
+ground truth and consumed as model input by published diagnostic work. ROAD
+treats the mask as an opaque region and does not ask which geometric property
+carries the information; it has no annotator, no second cohort, and no
+permutation control, so the question of whether the correlation was introduced
+at annotation time cannot be posed in its setting.
+
+The earlier ROAR benchmark \cite{roar} established the adjacent and more general
+point that removing pixels moves the input off the training distribution, so a
+performance drop may measure the shift rather than lost information, and
+answered it by retraining. Its artefact concern is explicitly the fill value;
+it does not discuss outline or silhouette effects.
+
+In medical imaging, Sourget \emph{et al.} \cite{maskoftruth} report the symptom
+we observe without diagnosing it: on chest X-ray and eye fundus images, models
+trained on full images perform well on images with the region of interest
+removed, better than on images containing only the region of interest. Their own
+table carries the evidence. On the glaucoma cohort, removing the optic disc
+along its precise mask boundary gives AUC 0.58 while removing it along a
+bounding box gives 0.44, and they note that a bounding box is important
+precisely because it removes shape information. A 0.14 gap attributable to the
+retained outline is reported and left unexplained, and the fill value used for
+removed pixels is not stated anywhere in the article. Nataraj \emph{et al.}
+\cite{extent} name the general phenomenon \emph{extent leakage} for label
+information computed from the very mask a model is scored against, in a
+text-prompted segmentation setting where the leaking quantity is lesion area; we
+adopt their term.
+
+What is missing from all of it is a measurement at the source: whether the
+expert annotations distributed with a clinical benchmark encode the diagnosis in
+their shape, how much, through which property, and whether it survives a change
+of annotator.
+
+\section{Materials and Methods}
+
+\subsection{Cohorts}
+
+Table~\ref{tab:cohorts} gives the composition. ThyroidXL \cite{thyroidxl} is
+used with its official patient-level split: 3354 development patients (9541
+frames, 26.1\% malignant) and 739 held-out test patients (2094 frames, 47.8\%
+malignant), with one binary lesion mask per frame. Counts are re-derived from
+the shipped manifests on every run. The frames are not tight lesion crops; the
+nodule occupies a median 4.6\% of the frame, so most of what an encoder sees was
+never the lesion.
+
+TN3K \cite{tn3k} supplies the independent-annotator control: 614 test images
+with binary lesion masks and benign/malignant labels, produced by a different
+group at a different centre. It is used only to repeat the shape measurement,
+never for training.
+
+\begin{table}[t]
+\caption{Cohorts}
+\label{tab:cohorts}
+\centering
+\begin{tabular}{lrrr}
+\toprule
+ & \multicolumn{2}{c}{ThyroidXL} & TN3K \\
+\cmidrule(lr){2-3}
+ & development & held-out & test \\
+\midrule
+Patients            & 3354 & 739 & --- \\
+Frames / images     & 9541 & 2094 & 614 \\
+Malignant           & 26.1\% & 47.8\% & 41.0\% \\
+Pixel lesion masks  & yes & yes & yes \\
+TIRADS grades       & yes & yes & no \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{A deliberately neutral probe}
+
+Every measurement below uses one instrument, chosen so that nothing about it can
+be blamed for the result. Features are the 1280-dimensional pooled output of an
+ImageNet-pretrained EfficientNet-B0 \cite{effnet,imagenet} with frozen weights
+and no thyroid training of any kind. Frames are resized to $256\times256$. A
+patient is represented by the mean of its frames' features, giving one row per
+patient, and classification is a logistic regression ($C=0.1$, standardised
+inputs) evaluated by stratified grouped five-fold cross-validation with
+out-of-fold predictions pooled before scoring.
+
+The probe is weak by construction, which is the point. It has learned nothing
+about thyroid disease, so a high score cannot be an artefact of thyroid-specific
+training, and any claim it supports is a lower bound on what a trained model
+could extract from the same input. A label-permutation arm is run alongside every
+experiment; it returns 0.4931 on the unmodified features, so the harness itself
+is not the source of any effect reported here.
+
+\subsection{Region arms}
+
+Each frame is presented to the probe under one of seven conditions, constructed
+from the shipped mask $M$:
+
+\begin{itemize}
+\item \textbf{none} --- the unmodified frame.
+\item \textbf{blank\_nodule} --- pixels inside $M$ set to the frame's median grey.
+\item \textbf{blank\_shift} --- a copy of $M$ translated horizontally clear of
+      itself is blanked instead, so the same area and the same shape are removed
+      from the wrong place. Mean intersection-over-union with the true mask is
+      0.053.
+\item \textbf{nodule\_only} --- everything outside $M$ is blanked.
+\item \textbf{inpaint\_nodule} --- the region is reconstructed from its
+      surroundings by Telea inpainting rather than filled flat.
+\item \textbf{copy\_fill} --- the pixel patch from the shifted location is pasted
+      over the nodule, giving real speckle and matched local statistics.
+\item \textbf{mask\_canvas} --- the mask alone, white on black. No tissue, no
+      texture, no ultrasound pixel of any kind.
+\end{itemize}
+
+The last three exist because the first two do not measure what they appear to.
+Painting a region one flat colour leaves its silhouette behind, and on this
+cohort the silhouette is the thing under investigation.
+
+\subsection{Shape descriptors}
+
+For the largest external contour of each mask we compute solidity (contour area
+over convex-hull area), extent (area over bounding-box area), circularity
+($4\pi A/P^{2}$), the intersection-over-union between the mask and its
+best-fit ellipse, bounding-box aspect ratio, area fraction and perimeter. Per
+patient each descriptor is averaged over that patient's frames. Identical code
+runs on ThyroidXL and on TN3K, with the only difference being a threshold at 127
+for TN3K's JPEG-compressed masks. Because the direction of a leak is not known
+in advance, AUCs for descriptors are reported direction-free as
+$\max(a, 1-a)$.
+
+\subsection{The two-shuffle differential}
+
+A mask-shuffling control is informative only if the shuffle crosses the unit the
+label is attached to. We define two arms and take their difference.
+
+Let a patient $i$ have frames $\{x_{i,t}\}$ with masks $\{m_{i,t}\}$ and one
+label $y_i$.
+
+\textbf{Within-patient.} Permute $\{m_{i,t}\}$ among the frames of patient $i$
+alone. Image--mask correspondence is destroyed; the mask--label association is
+untouched, because every $m_{i,t}$ already belongs to $y_i$. The drop measures
+\emph{localisation value}.
+
+\textbf{Between-patient.} Assign patient $i$ the masks of a different patient
+$\sigma(i)$, with $\sigma$ a derangement so that nobody keeps their own.
+Correspondence and association are both destroyed. The drop measures
+\emph{localisation value plus label transfer}.
+
+The difference between the two drops is the leak, with localisation value
+divided out. A between-patient permutation alone is confounded: on an honest
+dataset it would also cost something, because it destroys correspondence too.
+Only the pair separates them.
+
+We instantiate this at the feature level, concatenating the image embedding with
+an embedding of the bare mask, because both matrices are already computed and
+the between-patient arm then reduces to permuting rows. Twenty derangements are
+drawn and the spread reported. At feature level the mask branch never sees the
+image, so there is no correspondence to destroy and the measurement isolates
+label transfer; the localisation term is covered by the region arms of
+Section~III-C.
+
+\subsection{A no-op, not a weak control}
+
+Under the protocol above the within-patient arm need not be estimated, because it
+cannot differ. A patient's representation is the mean of its frames' mask
+features,
+\begin{equation}
+z_i \;=\; \frac{1}{T_i}\sum_{t=1}^{T_i}\phi(m_{i,t}),
+\end{equation}
+and a within-patient permutation $\pi$ reorders the summands without changing
+the set $\{m_{i,t}\}$, so
+\begin{equation}
+\frac{1}{T_i}\sum_{t}\phi\!\left(m_{i,\pi(t)}\right) \;=\; z_i
+\end{equation}
+exactly. The feature matrix returns bit-for-bit identical and every downstream
+quantity is unchanged. For any patient-pooled model with a separate mask branch,
+within-patient mask permutation has exactly zero power against a mask-shape
+shortcut -- not low power, zero, by construction.
+
+Where the mask is instead multiplied into the image before encoding, as in
+\cite{mrmil,magmil}, the arm is not literally the identity, since frame $t$'s
+pixels meet frame $\pi(t)$'s mask. It remains uninformative about label leakage
+for the same underlying reason: the permutation never moves a mask to a patient
+with a different label, so the mask--label association it would have to disturb
+survives the shuffle untouched.
+
+\subsection{Statistics}
+
+Comparisons on the same 739 patients use the DeLong test \cite{delong}.
+Cross-cohort comparisons involve different patients, where DeLong does not
+apply, and use a 2000-sample percentile bootstrap on each cohort with the
+difference of resampled statistics. Incremental value over TIRADS is tested by a
+likelihood-ratio test against a thermometer encoding $[\![\tau\ge k]\!]$ for
+$k\in\{3,4,5\}$, with the $\chi^{2}$ statistic taken from the difference in
+logistic log-likelihood on one degree of freedom.
+
+\section{Results}
+
+\subsection{The mask alone outscores the image, the radiologist and the literature}
+
+Table~\ref{tab:arms} gives the region arms. The unmodified frames yield 0.7776.
+Deleting the lesion \emph{raises} the score to 0.9146, and deleting an
+equal-area copy of its shape from the wrong place raises it further to 0.9283 at
+a mask overlap of 0.053. Reconstructing the region by inpainting instead of
+filling it flat gives 0.9534. Keeping only the lesion gives 0.9791. The mask
+alone on a black canvas gives 0.9957.
+
+\begin{table}[t]
+\caption{Region arms, frozen probe, 739 held-out patients}
+\label{tab:arms}
+\centering
+\begin{tabular}{lcl}
+\toprule
+Arm & ROC-AUC & What is left behind \\
+\midrule
+none (baseline)       & 0.7776 & --- \\
+copy\_fill            & 0.8190 & a faint seam \\
+blank\_nodule         & 0.9146 & a hard contour \\
+blank\_shift          & 0.9283 & contour, lesion intact \\
+inpaint\_nodule       & 0.9534 & a starburst tracing the mask \\
+nodule\_only          & 0.9791 & contour and lesion \\
+\textbf{mask\_canvas} & \textbf{0.9957} & \textbf{nothing but the contour} \\
+label permutation     & 0.4931 & harness check \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The ordering is monotone in how cleanly the outline is rendered and inverse to
+how much anatomy survives. A procedure intended to remove information adds it,
+because what it draws is worth more than what it erases.
+
+\subsection{The leak is solidity}
+
+Table~\ref{tab:shape} reduces each mask to interpretable scalars and repeats the
+measurement on TN3K.
+
+\begin{table}[t]
+\caption{Shape descriptors, direction-free AUC}
+\label{tab:shape}
+\centering
+\begin{tabular}{lccc}
+\toprule
+Descriptor & XL train & XL test & TN3K \\
+\midrule
+\textbf{solidity}        & \textbf{0.9844} & \textbf{0.9864} & \textbf{0.5808} \\
+extent                   & 0.9604 & 0.9619 & 0.5633 \\
+ellipse IoU              & 0.9611 & 0.9605 & 0.5738 \\
+circularity              & 0.8721 & 0.8650 & 0.5863 \\
+taller-than-wide         & 0.8079 & 0.8039 & 0.6139 \\
+\midrule
+area fraction            & 0.6181 & 0.6279 & 0.6648 \\
+perimeter                & 0.5673 & 0.5798 & 0.6464 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Solidity alone reaches 0.9864 on the held-out patients. Refitted the way a
+published model is fitted -- one logistic regression on the 3354 development
+patients, scored once on the 739 test patients -- it gives 0.9864 again, the
+same figure to four decimals, so the number is not an artefact of
+cross-validation within the test split.
+
+The lower block of Table~\ref{tab:shape} is the control that makes the upper
+block readable. Size descriptors behave as a genuine biological signal should:
+area fraction scores 0.6279 on ThyroidXL and 0.6648 on TN3K, perimeter 0.5798
+and 0.6464, transporting intact and slightly stronger in the second cohort.
+Convexity descriptors do not transport at all. Whatever separates the two
+blocks is not thyroid anatomy, because thyroid anatomy is the one thing both
+cohorts have in common.
+
+\subsection{Annotation, not margin biology}
+
+Three results rule out the clinically respectable reading, that irregular
+margins are simply diagnostic.
+
+\textbf{Magnitude.} Solidity at 0.9864 exceeds the dataset's own TIRADS grade on
+the identical 739 patients (0.9287). The paired DeLong test gives $z=6.24$,
+$p=4.5\times10^{-10}$. Margin irregularity is one of five ACR TIRADS criteria
+\cite{tirads}; a single geometric scalar cannot out-perform the full assessment
+that already includes it unless it carries something the assessment does not.
+
+\textbf{Incremental value.} Added on top of a thermometer-encoded TIRADS,
+solidity gives $\chi^{2}=320.0$ on one degree of freedom,
+$p=1.4\times10^{-71}$.
+
+\textbf{Within stratum.} Held inside a single TIRADS category, where the
+radiologist graded margin among everything else and found no difference to
+record, solidity scores 0.9942 in TIRADS 4 ($n=215$, 69 malignant), 0.9695 in
+TIRADS 5 ($n=297$) and 0.9441 in TIRADS 3. The effect is \emph{strongest}
+exactly where clinical assessment says there is least to tell apart.
+
+\textbf{Across annotators.} Bootstrapped, ThyroidXL solidity is 0.9864 (95\% CI
+0.9784--0.9930) and TN3K solidity is 0.5808 (0.5365--0.6279), a difference of
+$+0.4057$ (95\% CI $+0.3574$ to $+0.4514$) on disjoint intervals.
+
+Two distributional details support the same reading. The interquartile range of
+benign solidity on ThyroidXL is 0.9868--0.9917, a width of 0.005; 44.8\% of
+benign masks exceed 0.99 against 0.3\% of malignant masks. And mask-to-ellipse
+IoU is 0.938 for benign against 0.846 for malignant, so benign contours are
+closer to a drawn ellipse while malignant ones are traced in detail. Hand-drawn
+anatomy does not concentrate like that.
+
+\subsection{The two-shuffle differential}
+
+Table~\ref{tab:shuffle} gives the result that bears on how this is currently
+tested.
+
+\begin{table}[t]
+\caption{Two-shuffle differential, 739 held-out patients}
+\label{tab:shuffle}
+\centering
+\begin{tabular}{lc}
+\toprule
+Arm & ROC-AUC \\
+\midrule
+image only                                   & 0.7776 \\
+mask only                                    & 0.9957 \\
+image $+$ mask, aligned                      & 0.9937 \\
+image $+$ mask, shuffled \emph{within} patient  & 0.9937$^{\dagger}$ \\
+image $+$ mask, shuffled \emph{between} patients & \textbf{0.7620} $\pm$ 0.0124 \\
+label permutation                            & 0.4754 \\
+\midrule
+mask's contribution over image alone         & $+0.2160$ \\
+surviving a between-patient shuffle          & $-0.0156$ \\
+\textbf{leak}                                & $\mathbf{+0.2316}$ \\
+\bottomrule
+\end{tabular}
+\\[2pt]
+\footnotesize $^{\dagger}$ identity by construction (Section III-F), not estimated.
+Between-patient figures are mean $\pm$ s.d.\ over 20 derangements.
+\end{table}
+
+The within-patient arm costs nothing. The between-patient arm costs 0.2316, and
+what survives it is $-0.0156$: once the contour belongs to a stranger, the mask
+branch is worth marginally less than nothing, the fused model falling slightly
+below image-only because 1280 now-uninformative dimensions were added to it. The
+entire value of the mask branch is the label it carries.
+
+This is the practical content of the paper for anyone building on this
+benchmark. A within-patient mask-shuffling probe reporting a loss of 0.0015
+\cite{mrmil} or 0.0010 \cite{rcaf} is not evidence that a model has avoided the
+shortcut; it is the expected output of a control that cannot move the label.
+
+\subsection{Re-reading our own robustness evidence}
+
+The obligation falls on our own prior work first. MR-MIL \cite{mrmil} reports
+that permuting lesion masks within a patient costs it 0.0015 ROC-AUC against
+0.0130 for a lesion-crop baseline, and reads the difference as evidence that
+structured region encoding is not simply a more elaborate way of leaking the
+annotation. On the analysis above that inference is not supported: both figures
+come from a permutation that leaves every mask with its own patient's label, so
+neither bounds the leak.
+
+The same paper reports the other half without drawing them together. Erasing the
+mask takes MR-MIL from 0.994 to 0.578, which it states plainly as the method's
+failure mode. Read beside a mask-only score of 0.9957, the pair is consistent
+with a model whose discrimination is largely carried by the annotation: with the
+mask it is near-perfect, without it is near chance, and the mask by itself is
+near-perfect. We do not claim this proves MR-MIL is a mask classifier; we claim
+the published evidence does not distinguish that hypothesis from the intended
+one, and that the control which would have distinguished them was not run.
+
+MAG-MIL \cite{magmil} is in the same position, and makes the dependency explicit
+in its limitations.
+
+\subsection{Occlusion ablation is unavailable here}
+
+ROAR \cite{roar} established that removing pixels shifts the input distribution,
+and ROAD \cite{road} replaced retraining with noisy linear imputation so that the
+removed region is filled plausibly. Both debias the \emph{fill}. Neither can
+debias the \emph{choice of region}, and that is what fails on this cohort.
+
+Both assume the ablated region is selected by an attribution method,
+independently of the label. Here it is selected by an annotation that encodes
+the diagnosis. Under that condition no imputation scheme rescues the experiment,
+because the information leaks through the act of choosing where to ablate rather
+than through what is painted there. Table~\ref{tab:arms} is the empirical form of
+the argument: every arm that respects the mask boundary scores above the
+unmodified baseline, including the one that removes the lesion and the one that
+removes a displaced copy of its shape while leaving the lesion intact. Region
+occlusion on this cohort does not measure the lesion's contribution. It measures
+the annotation, at a resolution set by how cleanly the arm renders it.
+
+\subsection{What published results can be taken to mean}
+
+Table~\ref{tab:published} places the measurements beside published results on
+the same official split.
+
+\begin{table}[t]
+\caption{Against published results, ThyroidXL official test split}
+\label{tab:published}
+\centering
+\begin{tabular}{lcc}
+\toprule
+Method & Mask at inference & ROC-AUC \\
+\midrule
+TIRADS $\ge$ 4 (clinical rule) \cite{tirads} & --- & 0.9287 \\
+Frozen probe, frames only                   & no  & 0.7776 \\
+Best image-only reported \cite{dictionary}  & no  & 0.9498 \\
+Radiomics on predicted masks \cite{dictionary} & predicted & 0.8741 \\
+Oracle radiomics \cite{dictionary}          & ground truth & 0.9890 \\
+MR-MIL \cite{mrmil}                         & ground truth & 0.9938 \\
+\midrule
+\textbf{Mask solidity, one scalar}          & \textbf{mask only} & \textbf{0.9864} \\
+\textbf{Frozen probe, bare mask}            & \textbf{mask only} & \textbf{0.9957} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The ordering is the argument. Methods that require ground-truth masks at
+inference occupy a band around 0.99; the best image-only result sits near 0.95;
+and a mask with every ultrasound pixel deleted outscores both. The advantage
+that mask-conditioned methods hold over image-only ones is accounted for, in
+full, by information present in the annotation and absent from the anatomy.
+
+We note also that no published method on this benchmark reports a TIRADS
+diagnostic baseline, although the dataset ships the grades. On these 739
+patients the grade alone reaches 0.9287 -- above the best image-only result we
+could verify, and above our own frozen-probe baseline by a wide margin.
+
+\section{Discussion}
+
+The result admits a narrow reading and a wide one, and only the narrow one is
+supported.
+
+The narrow reading is that in this release a mask contour predicts pathology
+better than the image, better than the radiologist and better than any published
+model of either; that the property carrying it is convexity rather than size;
+that it does not survive a change of annotator; and that it is strongest inside
+the TIRADS stratum where clinical assessment found nothing to separate. All four
+are measurements, and the code that produces them runs on either cohort
+unchanged.
+
+The wide reading -- that models reporting above 0.99 here would fail in
+deployment -- does not follow and we do not assert it. What follows is weaker
+and still consequential: a reported figure on this benchmark does not, by
+itself, distinguish a model that has learned ultrasound from one that has
+learned an annotation, and the control conventionally offered to make that
+distinction cannot make it. Where test-time masks are predicted by a segmenter
+rather than drawn, the dependency shifts onto segmentation quality, which is a
+different and more tractable problem; where they are the shipped ground truth,
+the reported number should be read as an upper bound that includes the
+annotation's own contribution.
+
+We cannot say how the correlation entered the annotation. The dataset paper
+\cite{thyroidxl} describes three board-certified radiologists with two
+independent annotations per image and senior adjudication of conflicts, and
+states that labels come from cytology and pathology rather than from the
+annotators. It does not state whether annotators were blinded to the pathology
+result while drawing, and no supplementary material was released. An
+unblinded tracing protocol would explain the effect; so would a benign-mask
+drawing convention closer to an ellipse tool, which the ellipse-IoU figures are
+consistent with. Distinguishing these requires information only the dataset
+authors hold, and we frame it as a question to them rather than a finding.
+
+\textbf{Limitations.} The cross-annotator control rests on one external cohort;
+TN3K ships one label per image with no patient grouping, so the two-shuffle
+differential cannot be repeated there as a negative control, and the evidence
+that TN3K carries no comparable leak is the shape measurement alone. The
+differential is instantiated at the feature level, which isolates label transfer
+but cannot see the localisation term, and it is not a reproduction of any
+published architecture; the region arms cover that half separately but on a
+different fusion scheme. Our probe freezes the backbone and refits only the
+linear head per fold, so it is a partial rather than a full ROAR protocol. We did
+not implement ROAD's noisy linear imputation, using Telea inpainting and a copied
+patch instead, and agreement between those two is weaker evidence than the
+standard method would have been. Finally, the TIRADS grades used as the clinical
+baseline are the dataset's own and were assigned by the same radiologists who
+drew the masks, so the comparison in Section IV-C is not between independent
+observers.
+
+\section{Conclusion}
+
+The expert segmentation masks distributed with ThyroidXL encode the pathology
+label in their outline. A frozen ImageNet encoder shown nothing but the mask
+reaches ROC-AUC 0.9957 on the official held-out split, one interpretable scalar
+reaches 0.9864 against the radiologist's 0.9287 on the identical patients
+($p=4.5\times10^{-10}$), the effect is strongest inside a single TIRADS
+category, and it falls to 0.5808 under a different annotation team. Size
+descriptors transport across cohorts and convexity descriptors do not, which
+places the effect in the annotation rather than the anatomy.
+
+The control the field uses to exclude this cannot do so. Within-patient mask
+permutation leaves every mask with its own patient's label, and under
+patient-level pooling with a separate mask branch it is exactly the identity; a
+between-patient permutation costs 0.2316 ROC-AUC where the within-patient arm
+costs nothing. We re-read our own previously reported robustness figures under
+this analysis and withdraw the inference we drew from them. Region-occlusion
+ablation is likewise unavailable on a cohort of this kind, because the leak
+passes through the choice of region and no imputation of the fill can remove it.
+
+The practical recommendation is one line of protocol. Any benchmark result
+conditioned on supplied masks should be accompanied by a mask-only baseline and
+by a permutation that crosses the unit the label is attached to. Both are
+cheaper than the model being validated, and on this benchmark either would have
+been decisive.
+
+\begin{thebibliography}{00}
+
+\bibitem{thyroidxl} V. H. Duong \emph{et al.}, ``ThyroidXL: advancing thyroid
+nodule diagnosis with an expert-labeled, pathology-validated dataset,'' in
+\emph{Medical Image Computing and Computer Assisted Intervention -- MICCAI 2025
+Workshops}, Springer, 2025.
+
+\bibitem{rcaf} M. Sherif, E. K. Elsayed, and M. A. Deif, ``RCAF for
+patient-level thyroid ultrasound malignancy prediction under leakage-free
+evaluation and calibration,'' \emph{Sci. Rep.}, vol. 16, art. 22408, 2026.
+
+\bibitem{mrmil} Kumkum \emph{et al.}, ``MR-MIL: multi-region evidence
+aggregation for patient-level thyroid ultrasound malignancy prediction,'' 2026.
+
+\bibitem{magmil} Kumkum \emph{et al.}, ``MAG-MIL: margin-aware graph-based
+multiple instance learning for thyroid nodule malignancy prediction from
+multi-frame ultrasound images,'' 2026.
+
+\bibitem{abmil} M. Ilse, J. Tomczak, and M. Welling, ``Attention-based deep
+multiple instance learning,'' in \emph{Proc. Int. Conf. Mach. Learn. (ICML)},
+2018, pp. 2127--2136.
+
+\bibitem{road} Y. Rong, T. Leemann, V. Borisov, G. Kasneci, and E. Kasneci,
+``A consistent and efficient evaluation strategy for attribution methods,'' in
+\emph{Proc. Int. Conf. Mach. Learn. (ICML)}, 2022.
+
+\bibitem{roar} S. Hooker, D. Erhan, P.-J. Kindermans, and B. Kim, ``A benchmark
+for interpretability methods in deep neural networks,'' in \emph{Advances in
+Neural Information Processing Systems (NeurIPS)}, 2019.
+
+\bibitem{maskoftruth} T. Sourget, M. Hestbek-M\o ller, A. Jim\'enez-S\'anchez,
+J. J. Xu, and V. Cheplygina, ``Mask of truth: model sensitivity to unexpected
+regions of medical images,'' \emph{J. Imaging Inform. Med.}, 2025.
+
+\bibitem{extent} N. Nataraj, A. Das, C. K. Mohan, and K. Kawashima,
+``Counterfactual analysis of extent leakage from annotation-derived prompts in
+vision-language medical image segmentation,'' arXiv:2611.13970, 2026.
+
+\bibitem{dictionary} G. Zhang, W. Luo, and L. Cao, ``Learning to measure and
+diagnose: a clinical-dictionary radiomic bottleneck model for thyroid nodule
+classification,'' arXiv:2610.29738, 2026.
+
+\bibitem{rlar} D. Salama, M. Mahmoud, N. Bayasi, D. Liu, and I. Hacihaliloglu,
+``Representation-level adversarial regularization for clinically aligned
+multitask thyroid ultrasound assessment,'' arXiv:2603.21095, 2026.
+
+\bibitem{tn3k} H. Gong \emph{et al.}, ``Multi-task learning for thyroid nodule
+segmentation with thyroid region prior,'' in \emph{Proc. IEEE Int. Symp.
+Biomedical Imaging (ISBI)}, 2021, pp. 257--261.
+
+\bibitem{tirads} F. N. Tessler \emph{et al.}, ``ACR Thyroid Imaging, Reporting
+and Data System (TI-RADS): white paper of the ACR TI-RADS committee,''
+\emph{Journal of the American College of Radiology}, vol. 14, no. 5, pp.
+587--595, 2017.
+
+\bibitem{delong} E. R. DeLong, D. M. DeLong, and D. L. Clarke-Pearson,
+``Comparing the areas under two or more correlated receiver operating
+characteristic curves: a nonparametric approach,'' \emph{Biometrics}, vol. 44,
+no. 3, pp. 837--845, 1988.
+
+\bibitem{effnet} M. Tan and Q. V. Le, ``EfficientNet: rethinking model scaling
+for convolutional neural networks,'' in \emph{Proc. Int. Conf. Mach. Learn.
+(ICML)}, 2019, pp. 6105--6114.
+
+\bibitem{imagenet} J. Deng, W. Dong, R. Socher, L.-J. Li, K. Li, and L. Fei-Fei,
+``ImageNet: a large-scale hierarchical image database,'' in \emph{Proc. IEEE
+Conf. Computer Vision and Pattern Recognition (CVPR)}, 2009, pp. 248--255.
+
+\bibitem{indiacom} Prerna, P. Singh and D. P. Singh, ``A Delay Sensitive
+Framework for Effective Healthcare using Machine Learning,'' 2023 10th
+International Conference on Computing for Sustainable Global Development
+(INDIACom), New Delhi, India, 2023, pp. 541--545.
+
+\bibitem{icsccc} D. Singh, S. Mittal, M. Wazid, S. Thapliyal, A. Kumar, and
+D. P. Singh, ``AI-Envisioned Cyber Threat Detection Scheme for Secure Internet
+of Medical Things-Enabled Smart Healthcare System,'' in \emph{2026 Fourth
+International Conference on Secure Cyber Computing and Communications
+(ICSCCC)}, 2026, pp. 124--128.
+
+\end{thebibliography}
+
+\end{document}
