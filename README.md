@@ -20,7 +20,7 @@ Six gaps in the existing work, each mapped to an experiment:
 | 3 | Separated image-derived TI-RADS from exogenous demographics | M4 vs M5 |
 | 4 | Checked performance by sex / age band | subgroup tables |
 | 5 | Tested whether a *fusion* model transports across centres | external validation |
-| 6 | Asked whether reported SOTA is inflated by mask shortcuts | controls A–F |
+| 6 | Asked whether reported SOTA is inflated by mask shortcuts | controls A–G |
 
 ## Results so far
 
@@ -41,6 +41,9 @@ every model fitted on the 3354 train patients. Published comparators in italics.
 | *published* | *RCAF, image + mask (Sci Rep 2026)* | *0.9935 -- unverified* | yes + mask |
 | Control F | mask **solidity** alone, one scalar | **0.9864** | no |
 | Control F | frozen ImageNet probe on the **mask alone** | **0.9957** | mask only |
+| Control G | image + mask, masks aligned | 0.9937 | yes + mask |
+| Control G | image + mask, masks shuffled **within** patient | 0.9937 | yes + mask |
+| Control G | image + mask, masks shuffled **between** patients | **0.7620** [0.738, 0.786] | yes + mask |
 
 Three things follow, none of which required training a vision model:
 
@@ -583,6 +586,10 @@ address. Those two facts together are worth testing:
 - **F — mask leak, named.** Reduce each mask to interpretable shape scalars,
   find which one leaks, then try to kill the finding with a within-TI-RADS
   test and an independent cohort. `scripts/run_mask_leak_audit.py`.
+- **G — the two-shuffle differential.** Permute masks within a patient, then
+  across patients, and take the difference. The first keeps the label and the
+  second moves it, so the gap between them is the leak with localisation
+  value divided out. `scripts/run_shuffle_differential.py`.
 
 ### F — one scalar beats the radiologist, and it is not biology
 
@@ -743,6 +750,58 @@ retrieved, neither figure has been confirmed in either direction — the
 correction is as provisional as the error it replaced. The figure was also
 attributed to a "BioMedCLIP dual-branch, IEEE UBMK 2026" paper, which a
 literature search could not locate at all. Drop that attribution.
+
+### G — the control RCAF did not run
+
+Their shuffle costs 0.0010 AUC. The one that moves the label costs **0.2317**.
+
+Fusing the image embedding with an embedding of the bare mask and permuting the
+mask rows across patients — so each patient keeps its own scan and is scored
+with a stranger's contour, as a derangement over 20 seeds:
+
+| arm | AUC |
+|---|---|
+| image only | 0.7776 |
+| mask only | 0.9957 |
+| image + mask, aligned | 0.9937 |
+| image + mask, masks shuffled **within** patient | 0.9937 *(identity, see below)* |
+| image + mask, masks shuffled **between** patients | **0.7620 ± 0.0124** |
+| label permutation, harness check | 0.4754 |
+
+The decomposition that follows:
+
+| quantity | value |
+|---|---|
+| mask's total contribution over image alone | **+0.2160** |
+| what survives a between-patient shuffle | **−0.0156** |
+| leak — lost when the label moves | **+0.2316** |
+
+Every bit of the mask branch's value is the label it carries. Once the contour
+belongs to a different patient it is worth slightly *less* than nothing, the
+fused model landing a touch below image-only because 1,280 uninformative
+dimensions were added to it.
+
+**The within-patient arm is not weak. It is a no-op, provably.** A patient's
+score is the mean of its frames' features, and permuting that patient's masks
+among its own frames leaves the *set* of masks unchanged, so the pooled mask
+feature comes back bit-for-bit identical. For any patient-pooled model with a
+separate mask branch, a within-patient mask permutation has exactly zero power
+against a mask-shape shortcut — not low power, zero, by construction. It was
+not estimated above because it cannot differ.
+
+That is the generalisable part of this result, and it is not specific to
+thyroid imaging: a mask-shuffling control is only informative if the shuffle
+crosses the unit the label is attached to. If RCAF aggregates to patient level
+before scoring — and it reports patient-level AUC — then its 0.9935 → 0.9925
+is the expected outcome of a no-op rather than evidence of robustness. Worth
+checking against the printed methods, which is one more reason the PDF matters.
+
+**Scope, stated so the claim is not overread.** This fuses at the feature
+level, where the mask branch never sees the image, so there is no spatial
+alignment to destroy and the measurement isolates label transfer alone. The
+localisation term needs pixel-level fusion and new embedding passes; control E
+covers that half. A pixel-level replication of RCAF's own architecture has not
+been run, and this is not a reproduction of their model.
 
 ### What the dataset paper does and does not say
 
