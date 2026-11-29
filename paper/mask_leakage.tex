@@ -297,7 +297,9 @@ reports what this costs on a cohort where the contour predicts the label.
 The remedy specific to a suspected shortcut is a permutation, and permutations
 are reported on this benchmark: masks are shuffled among the frames of a patient
 and the resulting loss is small, which is read as evidence that the model does
-not depend on mask integrity \cite{rcaf,mrmil}. A permutation is a control for
+not depend on mask integrity \cite{mrmil}. The same control is reported in
+\cite{rcaf}, by a description of the method we were able to obtain only at
+second hand. A permutation is a control for
 leakage only if it moves the label with respect to the object permuted, and this
 one does not: within a patient, every mask carries that patient's own label, so
 the shuffle destroys image--mask correspondence and leaves the mask--label
@@ -604,6 +606,7 @@ only the difference between them is interpretable: reporting arm 2 alone would
 confound the leak with the localisation value that any honest mask also carries.
 
 \subsection{A no-op, not a weak control}
+\label{sec:noop}
 
 Under the protocol above the within-patient arm need not be estimated, because it
 cannot differ. A patient's representation is the mean of its frames' mask
@@ -642,7 +645,14 @@ logistic log-likelihood on one degree of freedom.
 \section{Results}
 \label{sec:results}
 
-\subsection{The mask alone outscores the image, the radiologist and the literature}
+Every figure below is a patient-level ROC-AUC on the 739 held-out ThyroidXL
+patients, produced by the single probe of Section~\ref{sec:probe}, unless a
+different cohort is named. The order is the argument: what the region arms give,
+which geometric property carries it, whether that property belongs to the
+annotation or to the anatomy, and what follows for the control currently used to
+rule such an effect out.
+
+\subsection{Removing the lesion raises the score, and the mask alone is enough}
 
 Table~\ref{tab:arms} gives the region arms. The unmodified frames yield 0.7776.
 Deleting the lesion \emph{raises} the score to 0.9146, and deleting an
@@ -674,6 +684,12 @@ label permutation     & 0.4931 & harness check \\
 The ordering is monotone in how cleanly the outline is rendered and inverse to
 how much anatomy survives. A procedure intended to remove information adds it,
 because what it draws is worth more than what it erases.
+
+Each arm is one out-of-fold estimate rather than a mean over repeats. The twenty
+derangements of Table~\ref{tab:shuffle} vary with a standard deviation of
+0.0124 under this same protocol, which is an upper bound on run-to-run noise
+here, since it also absorbs the variation between derangements; the differences
+in Table~\ref{tab:arms} are an order of magnitude larger.
 
 \subsection{The leak is solidity}
 
@@ -716,7 +732,7 @@ cohorts have in common.
 
 \subsection{Annotation, not margin biology}
 
-Three results rule out the clinically respectable reading, that irregular
+Four results rule out the clinically respectable reading, that irregular
 margins are simply diagnostic.
 
 \textbf{Magnitude.} Solidity at 0.9864 exceeds the dataset's own TIRADS grade on
@@ -784,7 +800,8 @@ surviving a between-patient shuffle          & $-0.0156$ \\
 \bottomrule
 \end{tabular}
 \\[2pt]
-\footnotesize $^{\dagger}$ identity by construction (Section III-F), not estimated.
+\footnotesize $^{\dagger}$ identity by construction (Section~\ref{sec:noop}), not
+estimated.
 Between-patient figures are mean $\pm$ s.d.\ over 20 derangements.
 \end{table}
 
@@ -796,8 +813,13 @@ entire value of the mask branch is the label it carries.
 
 This is the practical content of the paper for anyone building on this
 benchmark. A within-patient mask-shuffling probe reporting a loss of 0.0015
-\cite{mrmil} or 0.0010 \cite{rcaf} is not evidence that a model has avoided the
-shortcut; it is the expected output of a control that cannot move the label.
+\cite{mrmil}, or the smaller loss reported for \cite{rcaf}\footnote{That article
+is paywalled and three retrieval routes failed, so its figures are quoted from a
+secondary summary and could not be checked against the published tables. It is
+used here only as an instance of the control's \emph{form}; no numerical
+comparison in this paper rests on it.}, is not evidence that a model has avoided
+the shortcut; it is the expected output of a control that cannot move the
+label.
 
 \subsection{Re-reading our own robustness evidence}
 
