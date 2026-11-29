@@ -4,8 +4,8 @@ Disentangled **EX**ogenous/endogenous clinical fusion for thyroid ultrasound.
 
 ## What this project claims
 
-Not a higher AUC. The best published model on ThyroidXL already reports 0.9939
-patient-level AUC, so there is no headroom to chase. This project measures,
+Not a higher AUC. The best published model on ThyroidXL reports 0.9935
+patient-level ROC-AUC, so there is no headroom to chase. This project measures,
 honestly, **what the clinical modality actually contributes** — and the answer
 may well be "less than the literature implies."
 
@@ -36,7 +36,7 @@ every model fitted on the 3354 train patients. Published comparators in italics.
 | M3 | image only | 0.9421 (ECE 0.0541) | yes |
 | Control B | mask geometry only | 0.9602 [0.947, 0.973] | no |
 | — | mask geometry + TI-RADS | **0.9858** | **no** |
-| *published* | *BioMedCLIP, image + mask* | *0.9939* | yes + mask |
+| *published* | *RCAF, image + mask (Sci Rep 2026)* | *0.9935* | yes + mask |
 | Control F | mask **solidity** alone, one scalar | **0.9864** | no |
 | Control F | frozen ImageNet probe on the **mask alone** | **0.9957** | mask only |
 
@@ -49,9 +49,9 @@ Three things follow, none of which required training a vision model:
    shows it is annotation rather than anatomy: it persists at 0.9942 *within*
    a single TI-RADS category, and vanishes to 0.5808 on another cohort's masks.
    The probe on the bare mask reaches 0.9957, above the published SOTA.
-3. Contour plus TI-RADS reaches 0.9858 against a published 0.9939 that uses a
-   vision-language model over images and masks. The entire learned-vision
-   apparatus is worth roughly +0.008 over two human-derived annotations.
+3. Contour plus TI-RADS reaches 0.9858 against a published 0.9935 that uses a
+   gated image-and-mask model. The entire learned-vision apparatus is worth
+   roughly +0.008 over two human-derived annotations.
 
 Fusion did not help. M6, with every input available, scored 0.9368 against
 M3's 0.9421 on image alone, and its calibration error more than tripled, from
@@ -519,7 +519,7 @@ that number also permits.
 | 3 endogenous vs exogenous split | **closed** | M5 0.9626 > M3 0.9464, p = 0.00423, gates mixed; M4 vs M5 p = 0.000249 |
 | 4 performance by sex / age band | **closed** | M0-M2 in outputs/week1_real; M3-M6 above -- under-40s worst for every config |
 | 5 does anything transport across centres | **open** | DDTI and TN3K both fail and stand. Jiaxing yields nothing either way: our pipeline is at chance on it in-domain (0.5345 capped, 0.4957 uncapped) and so is a frozen probe (0.5622), while cropping and higher resolution were tested and made it no better. The one literature number that beats these comes from an unstated protocol, and dropping patient grouping is worth +0.1206 on this cohort. Fusion itself remains untested externally -- no public cohort has TI-RADS *and* pathology except Stanford cine-clip, which has 17 malignant nodules |
-| 6 is SOTA inflated by mask shortcuts | **answered: yes** | The masks encode the label. Solidity alone scores 0.9864, holds at 0.9942 *within* TI-RADS 4, and falls to 0.5808 on TN3K's masks, so it is annotation and not margin biology. The frozen probe on the bare mask reaches 0.9957, above the published 0.9939. Any model taking ground-truth masks at inference -- the SOTA takes a segmentation-masked image as its second branch -- is reading an annotation that already encodes the answer. Control E additionally shows ROI-ablation cannot audit this cohort: painting the nodule's shape at a spot that misses it scores 0.9283. Separately, and not explained by masks, an acquisition component survives: non-lesion brightness scores 0.6228 and adds over TI-RADS at p = 0.0036 |
+| 6 is SOTA inflated by mask shortcuts | **answered: yes** | The masks encode the label. Solidity alone scores 0.9864, holds at 0.9942 *within* TI-RADS 4, and falls to 0.5808 on TN3K's masks, so it is annotation and not margin biology. The frozen probe on the bare mask reaches 0.9957, above the published 0.9935. DeLong against TI-RADS z = +6.24 (p = 4.5e-10); the cohort gap is +0.4057 [+0.3574, +0.4514] on disjoint bootstrap intervals. RCAF's own shuffled-mask control cannot see this, because it permutes masks WITHIN a patient and so never moves the label; its own ablation drops to 0.6388 when masks are zeroed. Any model taking ground-truth masks at inference -- the SOTA takes a segmentation-masked image as its second branch -- is reading an annotation that already encodes the answer. Control E additionally shows ROI-ablation cannot audit this cohort: painting the nodule's shape at a spot that misses it scores 0.9283. Separately, and not explained by masks, an acquisition component survives: non-lesion brightness scores 0.6228 and adds over TI-RADS at p = 0.0036 |
 
 ## Why the design is deliberately plain
 
@@ -562,9 +562,9 @@ endogenous, with the image already in the model: p = 0.000249) and **M6 vs M2**
 
 ## Anti-shortcut controls
 
-The current ThyroidXL SOTA (0.9939) feeds a *segmentation-masked image* as its
-second branch, while RCAF lists "mask-related shortcut analysis" as a gap it set
-out to address. Those two facts together are worth testing:
+The current ThyroidXL SOTA (RCAF, 0.9935) feeds mask information alongside the
+image, and lists "mask-related shortcut analysis" as a gap it set out to
+address. Those two facts together are worth testing:
 
 - **A — mask-only model.** Train on the mask alone, zero pixel content. A high
   AUC here means masks leak the label.
@@ -590,7 +590,7 @@ from the other one.
 Start with the strongest single measurement. Feed the frozen ImageNet probe
 **nothing but the mask** — a white blob on a black canvas, no tissue, no
 texture, no pixel of ultrasound — and it scores **0.9957**, above the published
-state of the art of 0.9939. A backbone that has never seen a thyroid, shown
+state of the art of 0.9935. A backbone that has never seen a thyroid, shown
 only the annotation's outline, beats every model in the literature on this
 benchmark. Nothing about thyroid disease explains that; it is a statement about
 the annotation.
@@ -630,12 +630,19 @@ Three reasons this is not margin biology:
    distributions coincide. A property of thyroid cancer would travel. A
    property of one annotation process would not.
 
+Both comparisons are formal. Against TI-RADS on the same 739 patients, paired
+DeLong gives **z = +6.24, p = 4.5e-10**. Across cohorts the bootstrap intervals
+are disjoint by a wide margin — ThyroidXL 0.9864 [0.9784, 0.9930] against TN3K
+0.5808 [0.5365, 0.6279], a difference of **+0.4057 [+0.3574, +0.4514]**. DeLong
+does not apply to the second comparison because the two cohorts are different
+patients, hence the bootstrap.
+
 ThyroidXL's benign masks also cluster implausibly tightly: the interquartile
 range of benign solidity is 0.9868–0.9917, a width of 0.005. Hand-traced
 anatomy does not concentrate like that.
 
 **Protocol note, so the comparison is like-for-like.** The solidity figures
-above are 5-fold grouped CV, while the published 0.9939 is fitted on train and
+above are 5-fold grouped CV, while the published 0.9935 is fitted on train and
 scored on the official test split. Refitting solidity the published way — one
 logistic regression on the 3,354 train patients, scored once on the 739 test
 patients — gives **0.9864**, the same number to four decimals. The 0.9957 for
@@ -648,12 +655,78 @@ claim of intent is made here: the masks may have been drawn after pathology was
 known, refined against it, or produced by a process nobody documented. What it
 establishes is measurable and enough — in this release a contour predicts
 pathology better than the image, better than the radiologist, and better than
-any published model of either. The consequence is concrete, because the current
-SOTA (0.9939) feeds a *segmentation-masked image* as its second branch. If those
-masks are ground truth at inference, that headline is substantially reading an
-annotation that already encodes the answer. Whether the leak reaches deployment
-turns on whether its test-time masks are predicted instead — which cannot be
-settled from the data, only from the paper, and is the question to put to it.
+any published model of either. The consequence is concrete, and the published
+record now supplies most of the confirmation — see *What RCAF's own numbers
+say* below. Whether the leak reaches deployment turns on whether test-time
+masks are predicted rather than ground truth, which cannot be settled from the
+data alone.
+
+### What RCAF's own numbers say
+
+RCAF (*Sci Rep* 2026, doi 10.1038/s41598-026-61342-8) holds the best published
+result on ThyroidXL and is the one paper that ran a mask-shortcut control. Read
+against control F, its numbers support the leak rather than excluding it.
+
+Its shuffled-mask diagnostic (Table 12), ROC-AUC:
+
+| configuration | ROC-AUC |
+|---|---|
+| naive mask-channel concatenation | 0.9901 |
+| … with masks shuffled | 0.8840 |
+| RCAF | 0.9935 |
+| … with masks shuffled | 0.9925 |
+
+RCAF reads its own 0.0010 drop as evidence that it does not depend on mask
+integrity. That inference does not follow, because of how the shuffle is
+defined: masks are permuted *across the valid frames of each test patient*. A
+within-patient permutation moves a mask from one of a patient's frames to
+another frame of **the same patient** — and every one of those masks carries
+that patient's label. The permutation therefore destroys spatial alignment
+while leaving the mask→label association entirely intact. That association is
+exactly what control F measures. **A control that never moves the label cannot
+detect a label leak**, and a between-patient permutation is the test that would.
+
+Their mask-degradation ablation (Table 13) is the more telling one. Zeroing the
+masks drops RCAF from 0.9936 to **0.6388**. Their own ablation therefore says
+the model loses roughly 0.35 AUC when the mask is taken away, while control F
+says the mask by itself is worth 0.9864. The account consistent with both
+numbers is that RCAF is substantially a mask classifier.
+
+*Provenance caveat.* These table values came from a partially summarised fetch
+of the article rather than verbatim text. Verify Tables 12 and 13 against the
+published PDF before citing them anywhere.
+
+Two corrections to this README's own comparator, found in the same check. The
+widely quoted **0.9939 is RCAF's PR-AUC, not its ROC-AUC**; the ROC-AUC is
+0.9935, and earlier drafts here compared our ROC-AUC against their PR-AUC. The
+figure was also attributed to a "BioMedCLIP dual-branch, IEEE UBMK 2026" paper,
+which a literature search could not locate at all — that attribution needs
+checking or dropping.
+
+### What the dataset paper does and does not say
+
+From the MICCAI 2025 ThyroidXL paper, its reviews and the author rebuttal:
+
+- **Annotation.** Three board-certified radiologists; each image independently
+  annotated by two (≥5 years' experience), with ~8% of conflicts resolved by a
+  third senior reader (≥30 years). Classification labels come from cytology and
+  pathology, not from the annotators.
+- **Blinding is not stated.** Nothing in the paper, the three reviews or the
+  rebuttal says whether annotators could see the pathology result when drawing
+  the masks. Supplementary material is listed "Not Submitted" and code "N/A".
+  So the mechanism behind control F cannot be settled from the published
+  record, which is a reason to ask the authors rather than to speculate.
+- **No mask-leakage analysis.** The dataset paper does not raise the
+  possibility. One reviewer notes approvingly that, unlike DDTI and TN3K,
+  ThyroidXL carries no burned-in caliper marks.
+- **One scanner, one hospital.** All images from a Hitachi Aloka Arietta V70 at
+  the Vietnam National Hospital of Endocrinology. This bears on the exposure
+  result: with a single machine, brightness differences are operator and preset,
+  not hardware.
+- **The counts here are confirmed.** The authors' rebuttal corrects the patient
+  split to 4,093 total, 3,354 train and 739 test — matching what was measured
+  from the shipped CSVs, and contradicting the 3,275 printed in the paper. A
+  reviewer had caught the same inconsistency.
 
 ### E — you cannot ablate the lesion on this cohort
 
@@ -859,7 +932,7 @@ individual, and re-publishing it would likely breach them.
 
 | Paper | Venue | ThyroidXL result |
 |---|---|---|
-| BioMedCLIP dual-branch | IEEE UBMK 2026 | **AUC 0.9939**, F1 0.9699 |
+| RCAF | Scientific Reports 2026 | **ROC-AUC 0.9935**, PR-AUC 0.9939 |
 | TAZD-Net | Discover AI 2026 | patient AUROC 0.9576, Dice 0.8825 |
-| RCAF | Scientific Reports 2026 | protocol template (leakage-free, calibrated) |
+| *(same paper)* | *doi 10.1038/s41598-026-61342-8* | protocol template (leakage-free, calibrated) |
 | Bijlani (preprint) | Zenodo 2026 | image 0.921 → +TI-RADS 0.965 |

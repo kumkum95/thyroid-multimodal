@@ -149,6 +149,22 @@ def tn3k(root: str) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def boot_auc_ci(y, v, n=2000, seed=0):
+    """Percentile bootstrap CI for a direction-free AUC."""
+    rng = np.random.default_rng(seed)
+    y = np.asarray(y)
+    v = np.asarray(v, dtype=float)
+    idx = np.arange(len(y))
+    vals = []
+    for _ in range(n):
+        s = rng.choice(idx, len(idx), replace=True)
+        if len(np.unique(y[s])) < 2:
+            continue
+        vals.append(auc_free(y[s], v[s]))
+    lo, hi = np.percentile(vals, [2.5, 97.5])
+    return float(lo), float(hi), np.asarray(vals)
+
+
 def report(name: str, t: pd.DataFrame, out: dict) -> None:
     y = t["y"].to_numpy()
     print(f"\n=== {name}: n={len(t)}, prevalence {y.mean():.4f}")
@@ -216,6 +232,43 @@ def main() -> None:
     print(f"\n   solidity added on top of TI-RADS: chi2 {chi:.1f}, p {p:.3e}")
     print(f"   TI-RADS alone AUC {roc_auc_score(y, t['tirads']):.4f}  "
           f"vs solidity alone {auc_free(y, sol):.4f}")
+
+    # Test 1, made formal. Two comparisons the claim rests on:
+    #   (i) solidity vs TI-RADS on the SAME patients -> paired, so DeLong.
+    #  (ii) solidity in ThyroidXL vs in TN3K -> different patients, so DeLong
+    #       does not apply and the difference is bootstrapped instead.
+    from src.metrics import delong_test
+    # Orient both so that higher means more malignant; solidity runs the other
+    # way, hence the negation.
+    a, b, z, pv = delong_test(y, -sol, t["tirads"].to_numpy(dtype=float))
+    out["delong_solidity_vs_tirads"] = {
+        "auc_solidity": round(a, 4), "auc_tirads": round(b, 4),
+        "z": round(float(z), 3), "p": float(pv)}
+    print(f"\n=== DeLong, solidity vs TI-RADS on the same 739 patients")
+    print(f"   solidity {a:.4f} vs TI-RADS {b:.4f}   z = {z:+.3f}, p = {pv:.3e}")
+
+    lo, hi, xl_boot = boot_auc_ci(y, sol)
+    out["solidity_ci_thyroidxl_test"] = [round(lo, 4), round(hi, 4)]
+    print(f"   ThyroidXL solidity AUC {auc_free(y, sol):.4f} "
+          f"[{lo:.4f}, {hi:.4f}]")
+
+    if Path(args.tn3k).exists():
+        tn = tn3k(args.tn3k)
+        yt = tn["y"].to_numpy()
+        vt = tn["solidity"].to_numpy(dtype=float)
+        lo2, hi2, tn_boot = boot_auc_ci(yt, vt, seed=1)
+        out["solidity_ci_tn3k"] = [round(lo2, 4), round(hi2, 4)]
+        print(f"   TN3K      solidity AUC {auc_free(yt, vt):.4f} "
+              f"[{lo2:.4f}, {hi2:.4f}]")
+        k = min(len(xl_boot), len(tn_boot))
+        diff = xl_boot[:k] - tn_boot[:k]
+        dlo, dhi = np.percentile(diff, [2.5, 97.5])
+        out["solidity_cohort_difference"] = {
+            "estimate": round(float(auc_free(y, sol) - auc_free(yt, vt)), 4),
+            "ci": [round(float(dlo), 4), round(float(dhi), 4)]}
+        print(f"   difference {auc_free(y, sol) - auc_free(yt, vt):+.4f} "
+              f"[{dlo:+.4f}, {dhi:+.4f}]  "
+              f"{'-- excludes 0' if dlo > 0 else '-- includes 0'}")
 
     dest = Path(args.out)
     dest.parent.mkdir(parents=True, exist_ok=True)
