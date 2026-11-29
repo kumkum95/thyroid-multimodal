@@ -3,6 +3,7 @@
 \usepackage{cite}
 \usepackage{amsmath,amssymb,amsfonts}
 \usepackage{algorithmic}
+\usepackage{algorithm}
 \usepackage{graphicx}
 \usepackage{textcomp}
 \usepackage{xcolor}
@@ -12,8 +13,8 @@
 
 \begin{document}
 
-\title{The Annotation Knows the Answer: Mask Shape Leakage\\
-in a Public Thyroid Ultrasound Benchmark}
+\title{Annotation Shape Leakage in Thyroid Ultrasound:\\
+A Mask-Only Baseline and a Permutation Control That Detects It}
 
 \author{
 \IEEEauthorblockN{Kumkum}
@@ -301,6 +302,21 @@ could extract from the same input. A label-permutation arm is run alongside ever
 experiment; it returns 0.4931 on the unmodified features, so the harness itself
 is not the source of any effect reported here.
 
+\begin{figure*}[t]
+\centerline{\includegraphics[width=\textwidth]{figs/fig_arms.pdf}}
+\caption{The region arms on one held-out ThyroidXL frame (solidity 0.9848,
+benign), with the frozen probe's score over all 739 patients under each panel.
+(a) the unmodified frame. (b) the shipped mask drawn as an outline, for
+reference only. (c) the patch from a displaced location pasted over the nodule,
+which leaves a faint seam. (d) a flat median-grey fill, which draws the mask
+exactly. (e) Telea inpainting, whose radial starburst traces the boundary more
+sharply than the flat fill does. (f) the mask alone on black, with every
+ultrasound pixel removed. The score rises monotonically with how cleanly the arm
+renders the annotation and falls with how much anatomy survives, which is the
+opposite of what an ablation is for.}
+\label{fig:arms}
+\end{figure*}
+
 \subsection{Region arms}
 
 Each frame is presented to the probe under one of seven conditions, constructed
@@ -338,6 +354,41 @@ for TN3K's JPEG-compressed masks. Because the direction of a leak is not known
 in advance, AUCs for descriptors are reported direction-free as
 $\max(a, 1-a)$.
 
+\begin{algorithm}[t]
+\caption{Mask-leak audit for a benchmark that ships masks}
+\label{alg:audit}
+\begin{algorithmic}[1]
+\STATE \textbf{Input:} cohort $A$ with masks, labels and clinical grades;
+       cohort $B$ with masks and labels, annotated independently
+\STATE \textbf{Output:} leak magnitude, attributed to annotation or to anatomy
+\STATE $\phi \leftarrow$ frozen ImageNet encoder \COMMENT{no task training}
+\STATE $X \leftarrow$ patient-mean of $\phi(\text{mask on black})$ over $A$
+\STATE $a_{\mathrm{mask}} \leftarrow$ grouped-CV AUC of a linear head on $X$
+\IF{$a_{\mathrm{mask}} \le$ best published image-only result}
+  \STATE \textbf{stop} \COMMENT{no leak worth characterising}
+\ENDIF
+\FORALL{shape scalars $s$ (solidity, extent, circularity, $\dots$)}
+  \STATE $a_s \leftarrow \max(\mathrm{AUC}(y,s),\, 1-\mathrm{AUC}(y,s))$ on $A$
+  \STATE $b_s \leftarrow$ the same statistic on $B$, by identical code
+\ENDFOR
+\STATE $s^{*} \leftarrow \arg\max_s a_s$ \COMMENT{the scalar carrying the leak}
+\STATE compare $s^{*}$ with the clinical grade on the \emph{same} patients
+       (DeLong)
+\STATE refit $s^{*}$ train-fitted and test-scored, to match published protocol
+\FORALL{grade strata $\tau$ of $A$}
+  \STATE $a_{s^{*}|\tau} \leftarrow$ AUC of $s^{*}$ within $\tau$ alone
+\ENDFOR
+\STATE $\chi^{2} \leftarrow$ LR test of $s^{*}$ over thermometer-encoded grade
+\STATE $\Delta \leftarrow a_{s^{*}} - b_{s^{*}}$, bootstrapped per cohort
+\STATE \textbf{report} annotation if $\Delta$ excludes $0$ and
+       $a_{s^{*}|\tau}$ stays high; anatomy if $s^{*}$ transports
+\end{algorithmic}
+\end{algorithm}
+
+Algorithm~\ref{alg:audit} states the procedure. It is deliberately cheap: no
+model is trained, and every step runs on either cohort unchanged, which is what
+makes the cross-cohort result a comparison rather than two measurements.
+
 \subsection{The two-shuffle differential}
 
 A mask-shuffling control is informative only if the shuffle crosses the unit the
@@ -368,6 +419,35 @@ drawn and the spread reported. At feature level the mask branch never sees the
 image, so there is no correspondence to destroy and the measurement isolates
 label transfer; the localisation term is covered by the region arms of
 Section~III-C.
+
+\begin{algorithm}[t]
+\caption{Two-shuffle differential}
+\label{alg:shuffle}
+\begin{algorithmic}[1]
+\STATE \textbf{Input:} patients $i = 1 \dots N$ with frames $x_{i,t}$, masks
+       $m_{i,t}$, labels $y_i$; repeats $R$
+\STATE \textbf{Output:} localisation value $L$, leak $K$
+\STATE $a \leftarrow \mathrm{AUC}$ of the fused model on $(x,m)$ as supplied
+\STATE \COMMENT{arm 1 --- destroys correspondence, preserves the label}
+\FOR{$r = 1$ to $R$}
+  \STATE draw $\pi_i$, a permutation of $\{1 \dots T_i\}$, for each patient $i$
+  \STATE $w_r \leftarrow \mathrm{AUC}$ on $(x_{i,t},\; m_{i,\pi_i(t)})$
+\ENDFOR
+\STATE \COMMENT{arm 2 --- destroys correspondence \emph{and} the label}
+\FOR{$r = 1$ to $R$}
+  \STATE draw $\sigma$ on $1 \dots N$ with $\sigma(i) \neq i$ for all $i$
+         \COMMENT{a derangement}
+  \STATE $b_r \leftarrow \mathrm{AUC}$ on $(x_{i,t},\; m_{\sigma(i),t})$
+\ENDFOR
+\STATE $L \leftarrow a - \overline{w}$ \COMMENT{localisation value}
+\STATE $K \leftarrow \overline{w} - \overline{b}$ \COMMENT{the leak}
+\STATE \textbf{return} $L$, $K$
+\end{algorithmic}
+\end{algorithm}
+
+Arm 1 is the control in current use. Arm 2 is the one that moves the label, and
+only the difference between them is interpretable: reporting arm 2 alone would
+confound the leak with the localisation value that any honest mask also carries.
 
 \subsection{A no-op, not a weak control}
 
@@ -503,7 +583,19 @@ exactly where clinical assessment says there is least to tell apart.
 0.9784--0.9930) and TN3K solidity is 0.5808 (0.5365--0.6279), a difference of
 $+0.4057$ (95\% CI $+0.3574$ to $+0.4514$) on disjoint intervals.
 
-Two distributional details support the same reading. The interquartile range of
+\begin{figure}[t]
+\centerline{\includegraphics[width=\columnwidth]{figs/fig_solidity.pdf}}
+\caption{Mask solidity by class, measured by identical code on both cohorts;
+bars are class medians. On ThyroidXL the benign masks concentrate against the
+convex limit while the malignant ones spread downward. On TN3K, annotated by a
+different group, the two classes are indistinguishable. One geometric property
+separates malignancy at 0.9864 in one release and 0.5808 in another, which
+places the effect in the annotation process rather than in thyroid anatomy.}
+\label{fig:solidity}
+\end{figure}
+
+Fig.~\ref{fig:solidity} shows both cohorts under the same measurement. Two
+distributional details support the same reading. The interquartile range of
 benign solidity on ThyroidXL is 0.9868--0.9917, a width of 0.005; 44.8\% of
 benign masks exceed 0.99 against 0.3\% of malignant masks. And mask-to-ellipse
 IoU is 0.938 for benign against 0.846 for malignant, so benign contours are
