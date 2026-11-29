@@ -96,17 +96,17 @@ which can be followed. Structured reporting systems exist for exactly this
 decision -- ACR TIRADS \cite{tirads} scores composition, echogenicity, shape,
 margin and echogenic foci into a referral recommendation -- and automated
 classification is attractive because it addresses the same question from images
-that have already been acquired.
+that have already been acquired, and machine-learned decision support is now
+routine across the clinical pipeline \cite{indiacom,icsccc}.
 
 Work on this problem has converged quickly on one public benchmark and on one
 architectural idea. ThyroidXL \cite{thyroidxl} supplies 11\,635
 expert-annotated frames from 4093 patients with pathology-confirmed labels,
 pixel-level lesion masks and an official split defined at the patient level, and
-the methods built on it overwhelmingly condition on those masks: a lesion-masked
-branch fused with a context branch \cite{rcaf}, four morphologically derived
-evidence regions \cite{mrmil}, a lesion--context--margin decomposition
-\cite{magmil}. Reported patient-level ROC-AUC on the official test split now
-sits above 0.99 \cite{rcaf,dictionary}. On a triage task that human readers find genuinely ambiguous,
+the methods built on it condition on those masks, typically by fusing a
+lesion-masked branch with a whole-frame context branch \cite{rcaf}. Reported
+patient-level ROC-AUC on the official test split now sits above 0.99
+\cite{rcaf,dictionary}. On a triage task that human readers find genuinely ambiguous,
 a number that high is itself a finding in need of explanation.
 
 The masks carry the weight of these designs, and their role is argued the same
@@ -152,7 +152,7 @@ distinction, solidity rises to 0.9942. Measured by identical code on TN3K
 
 Third, and this is the part with consequences beyond one dataset, the control
 the field uses to rule this out cannot see it. Mask-shuffling probes permute
-masks among the frames of each patient \cite{rcaf,mrmil}. Every one of those
+masks among the frames of each patient \cite{rcaf}. Every one of those
 masks carries that patient's own label, so the permutation destroys
 image--mask correspondence while leaving the mask--label association perfectly
 intact. A control that never moves the label cannot detect a label leak. We
@@ -174,11 +174,13 @@ Our contributions are as follows.
       against mask-shape leakage under patient-level pooling, give the proof,
       and replace it with a two-shuffle differential that isolates label
       transfer from localisation value.
-\item We re-read our own previously published mask-robustness evidence
-      \cite{mrmil} under this analysis rather than only that of others, and we
-      show that region-occlusion ablation cannot audit a cohort of this kind at
-      all, because the information leaks through the choice of region rather
-      than through the fill.
+\item We show that region-occlusion ablation cannot audit a cohort of this
+      kind at all, because the information leaks through the choice of region
+      rather than through the fill, so that no imputation of the removed pixels
+      repairs the experiment.
+\item We state the protocol consequence in one line: a benchmark result
+      conditioned on supplied masks should carry a mask-only baseline and a
+      permutation that crosses the unit the label is attached to.
 \end{itemize}
 
 We are explicit about what this paper does not establish. It does not show that
@@ -193,8 +195,7 @@ The remainder of this paper is organised as follows. Section~\ref{sec:related}
 places the result against prior work on mask-conditioned classification and on
 leakage through annotations. Section~\ref{sec:methods} describes the cohorts,
 the deliberately neutral probe, the region arms, the shape descriptors and the
-two-shuffle differential. Section~\ref{sec:results} reports the measurements,
-including the re-reading of our own earlier robustness figures.
+two-shuffle differential. Section~\ref{sec:results} reports the measurements.
 Section~\ref{sec:discussion} discusses what follows for evaluation practice on
 benchmarks that ship masks, and Section~\ref{sec:conclusion} concludes.
 
@@ -215,13 +216,9 @@ models aggregated to the patient by weighted majority voting. Sherif \emph{et
 al.} \cite{rcaf} were the first to decide at the patient level on that split,
 fusing a lesion-masked branch with a whole-frame context branch through a
 learned gate and aggregating frames by attention-based multiple-instance
-learning \cite{abmil}. Subsequent work has elaborated the region set rather than
-removed the dependency: four morphologically derived evidence regions in MR-MIL
-\cite{mrmil}, an explicit size-scaled margin ring in MAG-MIL \cite{magmil}. The
-two latter are our own, which is why this paper audits them alongside everyone
-else's.
+learning \cite{abmil}.
 
-Every one of these consumes a mask at inference. Where the mask is predicted,
+Methods of this family consume a mask at inference. Where the mask is predicted,
 the dependency is on a segmenter; where it is the shipped ground truth, the
 dependency is on the annotation. That distinction is already recorded in the
 literature. Zhang \emph{et al.} \cite{dictionary} tabulate their ThyroidXL
@@ -297,9 +294,10 @@ reports what this costs on a cohort where the contour predicts the label.
 The remedy specific to a suspected shortcut is a permutation, and permutations
 are reported on this benchmark: masks are shuffled among the frames of a patient
 and the resulting loss is small, which is read as evidence that the model does
-not depend on mask integrity \cite{mrmil}. The same control is reported in
-\cite{rcaf}, by a description of the method we were able to obtain only at
-second hand. A permutation is a control for
+not depend on mask integrity \cite{rcaf}. We obtained that description only at
+second hand -- the article is paywalled and three retrieval routes failed -- so
+it is cited here for the \emph{form} of the control, and no numerical comparison
+in this paper rests on it. A permutation is a control for
 leakage only if it moves the label with respect to the object permuted, and this
 one does not: within a patient, every mask carries that patient's own label, so
 the shuffle destroys image--mask correspondence and leaves the mask--label
@@ -323,7 +321,7 @@ ROAR \cite{roar}                 & no  & no  & no \\
 ROAD \cite{road}                 & yes & no  & no \\
 Mask of truth \cite{maskoftruth} & no  & no  & no \\
 Extent leakage \cite{extent}     & no  & no  & no \\
-ThyroidXL methods \cite{rcaf,mrmil,magmil} & no & no & within-patient \\
+Mask-conditioned methods here \cite{rcaf} & no & no & within-patient \\
 This paper                       & yes & yes & between-patient \\
 \bottomrule
 \end{tabular}
@@ -624,8 +622,9 @@ quantity is unchanged. For any patient-pooled model with a separate mask branch,
 within-patient mask permutation has exactly zero power against a mask-shape
 shortcut -- not low power, zero, by construction.
 
-Where the mask is instead multiplied into the image before encoding, as in
-\cite{mrmil,magmil}, the arm is not literally the identity, since frame $t$'s
+Where the mask is instead composited into the image before encoding, so that
+no separate mask branch exists, the arm is not literally the identity: frame
+$t$'s
 pixels meet frame $\pi(t)$'s mask. It remains uninformative about label leakage
 for the same underlying reason: the permutation never moves a mask to a patient
 with a different label, so the mask--label association it would have to disturb
@@ -731,6 +730,7 @@ blocks is not thyroid anatomy, because thyroid anatomy is the one thing both
 cohorts have in common.
 
 \subsection{Annotation, not margin biology}
+\label{sec:attrib}
 
 Four results rule out the clinically respectable reading, that irregular
 margins are simply diagnostic.
@@ -812,36 +812,20 @@ below image-only because 1280 now-uninformative dimensions were added to it. The
 entire value of the mask branch is the label it carries.
 
 This is the practical content of the paper for anyone building on this
-benchmark. A within-patient mask-shuffling probe reporting a loss of 0.0015
-\cite{mrmil}, or the smaller loss reported for \cite{rcaf}\footnote{That article
-is paywalled and three retrieval routes failed, so its figures are quoted from a
-secondary summary and could not be checked against the published tables. It is
-used here only as an instance of the control's \emph{form}; no numerical
-comparison in this paper rests on it.}, is not evidence that a model has avoided
-the shortcut; it is the expected output of a control that cannot move the
-label.
+benchmark. A within-patient mask-shuffling probe that reports a negligible loss
+is not evidence that a model has avoided the shortcut. It is the expected output
+of a control that cannot move the label, and it would read the same way on a
+model that had learned nothing but the annotation.
 
-\subsection{Re-reading our own robustness evidence}
-
-The obligation falls on our own prior work first. MR-MIL \cite{mrmil} reports
-that permuting lesion masks within a patient costs it 0.0015 ROC-AUC against
-0.0130 for a lesion-crop baseline, and reads the difference as evidence that
-structured region encoding is not simply a more elaborate way of leaking the
-annotation. On the analysis above that inference is not supported: both figures
-come from a permutation that leaves every mask with its own patient's label, so
-neither bounds the leak.
-
-The same paper reports the other half without drawing them together. Erasing the
-mask takes MR-MIL from 0.994 to 0.578, which it states plainly as the method's
-failure mode. Read beside a mask-only score of 0.9957, the pair is consistent
-with a model whose discrimination is largely carried by the annotation: with the
-mask it is near-perfect, without it is near chance, and the mask by itself is
-near-perfect. We do not claim this proves MR-MIL is a mask classifier; we claim
-the published evidence does not distinguish that hypothesis from the intended
-one, and that the control which would have distinguished them was not run.
-
-MAG-MIL \cite{magmil} is in the same position, and makes the dependency explicit
-in its limitations.
+The other robustness figure in common use fares no better. Erasing the mask
+entirely and reporting a large drop is offered as evidence that the mask
+matters, which it does establish -- but not \emph{why} it matters. Given a
+mask-only score of 0.9957, near-perfect performance with the mask and
+near-chance performance without it is precisely the signature a mask classifier
+would produce. The two conventional figures together, a small within-patient
+loss and a large erasure loss, are jointly consistent with the intended model
+and with a mask classifier, and so distinguish neither. A permutation that
+crosses patients separates them in one run.
 
 \subsection{Occlusion ablation is unavailable here}
 
@@ -879,7 +863,7 @@ Frozen probe, frames only                   & no  & 0.7776 \\
 Best image-only reported \cite{dictionary}  & no  & 0.9498 \\
 Radiomics on predicted masks \cite{dictionary} & predicted & 0.8741 \\
 Oracle radiomics \cite{dictionary}          & ground truth & 0.9890 \\
-MR-MIL \cite{mrmil}                         & ground truth & 0.9938 \\
+TU1.0 \cite{dictionary}                     & ground truth & 0.9921 \\
 \midrule
 \textbf{Mask solidity, one scalar}          & \textbf{mask only} & \textbf{0.9864} \\
 \textbf{Frozen probe, bare mask}            & \textbf{mask only} & \textbf{0.9957} \\
@@ -947,8 +931,26 @@ not implement ROAD's noisy linear imputation, using Telea inpainting and a copie
 patch instead, and agreement between those two is weaker evidence than the
 standard method would have been. Finally, the TIRADS grades used as the clinical
 baseline are the dataset's own and were assigned by the same radiologists who
-drew the masks, so the comparison in Section IV-C is not between independent
-observers.
+drew the masks, so the comparison in Section~\ref{sec:attrib} is not between
+independent observers. We also report a single leaking descriptor; convexity is
+the strongest carrier we found, but the arms of Table~\ref{tab:arms} score above
+any individual scalar, so the encoder is using more of the contour than solidity
+alone.
+
+\textbf{What would settle it, and what would prevent it.} Two things would
+resolve the mechanism, and both are cheap for the parties who hold them. The
+dataset's authors could state whether annotators saw the pathology result while
+drawing, and release the annotation tool and protocol; either answer is
+informative, and the question is narrower than a re-release. Independently, a
+second annotation pass over a few hundred ThyroidXL cases by readers blinded to
+the outcome would be decisive: if solidity still separates the classes on the
+re-drawn masks, the effect is anatomical after all and this paper is wrong.
+Prevention is cheaper still. A benchmark that ships masks can run
+Algorithm~\ref{alg:audit} on itself before release, in minutes and without
+training anything, and publish the result alongside the split -- in the same
+spirit as the class-balance and leakage checks that are already routine. Where a
+leak is found and cannot be removed, saying so in the dataset card costs nothing
+and spares everyone who builds on it.
 
 \section{Conclusion}
 \label{sec:conclusion}
@@ -966,10 +968,12 @@ The control the field uses to exclude this cannot do so. Within-patient mask
 permutation leaves every mask with its own patient's label, and under
 patient-level pooling with a separate mask branch it is exactly the identity; a
 between-patient permutation costs 0.2316 ROC-AUC where the within-patient arm
-costs nothing. We re-read our own previously reported robustness figures under
-this analysis and withdraw the inference we drew from them. Region-occlusion
-ablation is likewise unavailable on a cohort of this kind, because the leak
-passes through the choice of region and no imputation of the fill can remove it.
+costs nothing. Neither of the two robustness figures conventionally reported --
+a negligible within-patient loss, a large loss when the mask is erased --
+distinguishes the intended model from one that has learned the annotation.
+Region-occlusion ablation is unavailable on a cohort of this kind for a related
+reason: the leak passes through the choice of region, and no imputation of the
+fill can remove it.
 
 The practical recommendation is one line of protocol. Any benchmark result
 conditioned on supplied masks should be accompanied by a mask-only baseline and
@@ -987,13 +991,6 @@ Workshops}, Springer, 2025.
 \bibitem{rcaf} M. Sherif, E. K. Elsayed, and M. A. Deif, ``RCAF for
 patient-level thyroid ultrasound malignancy prediction under leakage-free
 evaluation and calibration,'' \emph{Sci. Rep.}, vol. 16, art. 22408, 2026.
-
-\bibitem{mrmil} Kumkum \emph{et al.}, ``MR-MIL: multi-region evidence
-aggregation for patient-level thyroid ultrasound malignancy prediction,'' 2026.
-
-\bibitem{magmil} Kumkum \emph{et al.}, ``MAG-MIL: margin-aware graph-based
-multiple instance learning for thyroid nodule malignancy prediction from
-multi-frame ultrasound images,'' 2026.
 
 \bibitem{abmil} M. Ilse, J. Tomczak, and M. Welling, ``Attention-based deep
 multiple instance learning,'' in \emph{Proc. Int. Conf. Mach. Learn. (ICML)},
