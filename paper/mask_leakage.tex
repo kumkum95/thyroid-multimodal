@@ -136,10 +136,9 @@ detect a label leak.
 Our contributions are as follows.
 
 \begin{itemize}
-\item We measure what the shipped expert annotations of a public benchmark give
-      away by themselves: ROC-AUC 0.9957 from mask shape with no image content,
-      and 0.9864 from one interpretable scalar, both above the radiologist's own
-      grade on the identical patients.
+\item We measure what a public benchmark's shipped annotations give away by
+      themselves: ROC-AUC 0.9957 from mask shape with no image content, and
+      0.9864 from one scalar, both above the radiologist's own grade.
 \item We separate annotation from anatomy with a within-stratum test and an
       independent-cohort test, reporting the difference with bootstrap intervals
       that exclude zero by a wide margin.
@@ -333,14 +332,14 @@ ThyroidXL ships the ACR TIRADS grade its reporting radiologist assigned, which
 places the leak against the instrument used in clinic on the same patients. The
 grade is scored as an ordinal variable exactly as recorded, nothing fitted to
 it, so its AUC is the discriminative value of the radiologist's own category
-assignment. Three variants are reported so the result cannot turn on a protocol
-choice: each descriptor scored on the two ThyroidXL splits independently with
-nothing fitted; a threshold fitted on the development patients and applied
-unchanged to the held-out ones, as a published model is evaluated; and the
-radiologist held fixed, scoring within each TIRADS stratum alone. The third is
-decisive, because a stratum is a set of patients the radiologist judged
-equivalent on margin, so a descriptor that still separates malignancy inside one
-carries information the grading did not record.
+assignment. Three variants are reported so the result cannot turn on a protocol choice:
+each descriptor scored on the two ThyroidXL splits with nothing fitted; a
+threshold fitted on the development patients and applied unchanged to the
+held-out ones, as a published model is evaluated; and the radiologist held
+fixed, scoring within each TIRADS stratum alone. The third is decisive, because
+a stratum is a set of patients the radiologist judged equivalent on margin, so a
+descriptor that separates malignancy inside one carries information the grading
+did not record.
 
 \subsection{The two-shuffle differential}
 
@@ -399,30 +398,15 @@ named.
 
 \subsection{Removing the lesion raises the score, and the mask alone is enough}
 
-Table~\ref{tab:arms} gives the region arms. The unmodified frames yield 0.7776;
-deleting the lesion \emph{raises} the score to 0.9146, and deleting an
-equal-area copy of its shape from the wrong place raises it further to 0.9283 at
-a mask overlap of 0.053. The mask alone on a black canvas gives 0.9957.
-
-\begin{table}[t]
-\caption{Region arms, frozen probe, 739 held-out patients}
-\label{tab:arms}
-\centering
-\begin{tabular}{lcl}
-\toprule
-Arm & ROC-AUC & What is left behind \\
-\midrule
-none (baseline)       & 0.7776 & --- \\
-copy\_fill            & 0.8190 & a faint seam \\
-blank\_nodule         & 0.9146 & a hard contour \\
-blank\_shift          & 0.9283 & contour, lesion intact \\
-inpaint\_nodule       & 0.9534 & a starburst tracing the mask \\
-nodule\_only          & 0.9791 & contour and lesion \\
-\textbf{mask\_canvas} & \textbf{0.9957} & \textbf{nothing but the contour} \\
-label permutation     & 0.4931 & harness check \\
-\bottomrule
-\end{tabular}
-\end{table}
+The unmodified frames yield 0.7776. Pasting a displaced patch over the nodule,
+which leaves only a faint seam, gives 0.8190. A flat median-grey fill, which
+deletes the lesion but draws the mask exactly, \emph{raises} the score to
+0.9146; blanking a displaced copy of the same shape instead, so that the lesion
+survives untouched, raises it further to 0.9283 at a mask overlap of 0.053.
+Telea inpainting, whose starburst traces the boundary more sharply than a flat
+fill does, gives 0.9534. Keeping only the lesion gives 0.9791, and the mask
+alone on a black canvas -- no tissue, no texture, no ultrasound pixel of any
+kind -- gives 0.9957. The label-permutation arm returns 0.4931.
 
 The ordering is monotone in how cleanly the outline is rendered and inverse to
 how much anatomy survives: a procedure intended to remove information adds it,
@@ -497,9 +481,18 @@ exactly where clinical assessment says there is least to tell apart.
 0.9784--0.9930) against TN3K's 0.5808 (0.5365--0.6279), a difference of
 $+0.4057$ (95\% CI $+0.3574$ to $+0.4514$) on disjoint intervals.
 
-The distributions say the same thing. On ThyroidXL the benign interquartile
-range is 0.9868--0.9917, a width of 0.005, and 44.8\% of benign masks exceed
-0.99 against 0.3\% of malignant ones; on TN3K the two classes overlap.
+\begin{figure}[t]
+\centerline{\includegraphics[width=\columnwidth]{figs/fig_solidity.pdf}}
+\caption{Mask solidity by class, measured by identical code on both cohorts;
+bars are class medians. ThyroidXL's benign masks concentrate against the convex
+limit while the malignant ones spread downward; on TN3K, annotated by a
+different group, the classes are indistinguishable.}
+\label{fig:solidity}
+\end{figure}
+
+Fig.~\ref{fig:solidity} shows both cohorts under the same measurement. On
+ThyroidXL the benign interquartile range is 0.9868--0.9917, a width of 0.005,
+and 44.8\% of benign masks exceed 0.99 against 0.3\% of malignant ones.
 Hand-drawn anatomy does not concentrate like that.
 
 \subsection{The two-shuffle differential}
@@ -552,10 +545,10 @@ mask classifier, so distinguish neither.
 \label{sec:discussion}
 
 The ordering across the literature is the argument: the bare mask at 0.9957
-outscores every mask-access method tabulated in Section~\ref{sec:related} as
-well as the best image-only result, so the advantage mask-conditioned methods
-hold over image-only ones is accounted for in full by information present in the
-annotation and absent from the anatomy.
+outscores every mask-access method of Section~\ref{sec:related} and the best
+image-only result alike, so the advantage mask-conditioned methods hold is
+accounted for in full by information present in the annotation and absent from
+the anatomy.
 
 The result admits a narrow reading and a wide one, and only the narrow one is
 supported: in this release a mask contour predicts pathology better than the
@@ -591,15 +584,14 @@ ROAD's noisy linear imputation, so agreement between those two is weaker
 evidence than the standard method would have given. The TIRADS grades used as
 the clinical baseline are the dataset's own, assigned by the same radiologists
 who drew the masks, so the comparison in Section~\ref{sec:attrib} is not between
-independent observers. Finally, solidity is not the whole leak: the arms of
-Table~\ref{tab:arms} score above every individual scalar.
+independent observers. Finally, solidity is not the whole leak: the region
+arms score above every individual scalar.
 
 \textbf{What would settle it.} A second annotation pass over a few hundred cases
 by readers blinded to the outcome would be decisive, and would refute this paper
-if solidity still separated the classes on the re-drawn masks. Prevention is
-cheaper still: the audit above trains nothing and runs in minutes, so a
-benchmark that ships masks can run it on itself before release and publish the
-result alongside the split.
+if solidity still separated the classes on the re-drawn masks. The audit above
+trains nothing and runs in minutes, so a benchmark that ships masks can also run
+it on itself before release.
 
 \section{Conclusion}
 \label{sec:conclusion}
@@ -611,7 +603,7 @@ against the radiologist's 0.9287 on the identical patients
 ($p=4.5\times10^{-10}$), is strongest inside a single TIRADS category, and falls
 to 0.5808 under a different annotation team. Size descriptors transport across
 cohorts and convexity descriptors do not, which places the effect in the
-annotation rather than the anatomy.
+annotation.
 
 The control the field uses to exclude this cannot do so. Within-patient mask
 permutation leaves every mask with its own patient's label and, under
