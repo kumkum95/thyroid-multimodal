@@ -337,6 +337,33 @@ thing.
 \section{Materials and Methods}
 \label{sec:methods}
 
+\subsection{Problem setting and notation}
+
+A cohort is a set of patients $i = 1,\dots,N$. Patient $i$ contributes frames
+$x_{i,t}$ for $t = 1,\dots,T_i$, each with a binary lesion mask $m_{i,t}$ of the
+same dimensions, one pathology-confirmed label $y_i \in \{0,1\}$ and, where the
+dataset supplies it, one ACR TIRADS grade $\tau_i \in \{1,\dots,5\}$. Every
+decision and every score in this paper is at the patient level, matching the
+benchmark's official protocol: frame-level quantities are pooled within a
+patient before anything is fitted, and no patient contributes to both sides of
+any split.
+
+What is estimated here is not the accuracy of a classifier but the information
+content of an annotation. Writing $\phi$ for a fixed feature map and
+$\mathcal{A}(\cdot)$ for the patient-level ROC-AUC produced by the protocol of
+Section~\ref{sec:probe}, the central pair of quantities is
+$\mathcal{A}(\phi(m))$, the mask with the image discarded, against
+$\mathcal{A}(\phi(x))$, the image as supplied. Labels and grades are constant
+within a patient and are taken as the patient's first recorded value; scalar
+descriptors are averaged over that patient's frames.
+
+Because the sign of a leak is not known in advance, descriptor AUCs are reported
+direction-free as $\max(a, 1-a)$, whereas the clinical grade, whose direction is
+fixed by its definition, is scored exactly as recorded. The convention can only
+raise a value that sits near chance, so it inflates the independent cohort's
+figure rather than ThyroidXL's and makes the cross-cohort comparison of
+Section~\ref{sec:results} conservative rather than favourable.
+
 \subsection{Cohorts}
 
 Table~\ref{tab:cohorts} gives the composition. ThyroidXL \cite{thyroidxl} is
@@ -372,6 +399,7 @@ TIRADS grades       & yes & yes & no \\
 \end{table}
 
 \subsection{A deliberately neutral probe}
+\label{sec:probe}
 
 Every measurement below uses one instrument, chosen so that nothing about it can
 be blamed for the result. Features are the 1280-dimensional pooled output of an
@@ -389,6 +417,19 @@ could extract from the same input. A label-permutation arm is run alongside ever
 experiment; it returns 0.4931 on the unmodified features, so the harness itself
 is not the source of any effect reported here.
 
+\emph{Implementation.} The encoder is torchvision's \texttt{efficientnet\_b0}
+with the default ImageNet weights and the classifier replaced by an identity, so
+features are the 1280-dimensional pooled activations. Inputs are resized to
+$256\times256$ and normalised with the standard ImageNet statistics. The mask
+arms pass through that identical transform, which means a mask canvas is
+resized and normalised exactly as a frame is, with no mask-specific processing
+anywhere: the arms differ in their input and in nothing else. The linear head is
+scikit-learn's \texttt{LogisticRegression} with $C=0.1$ and
+\texttt{max\_iter}~$=2000$ on standardised features, and folds come from
+\texttt{StratifiedGroupKFold} with \texttt{random\_state}~$=0$. No model is
+trained at any point, and every measurement runs on CPU. Software: Python 3.14,
+PyTorch 2.13, torchvision, scikit-learn 1.9, OpenCV 5.0.
+
 \begin{figure*}[t]
 \centerline{\includegraphics[width=\textwidth]{figs/fig_arms.pdf}}
 \caption{The region arms on one held-out ThyroidXL frame (solidity 0.9848,
@@ -405,6 +446,7 @@ opposite of what an ablation is for.}
 \end{figure*}
 
 \subsection{Region arms}
+\label{sec:arms}
 
 Each frame is presented to the probe under one of seven conditions, constructed
 from the shipped mask $M$:
@@ -476,13 +518,38 @@ Algorithm~\ref{alg:audit} states the procedure. It is deliberately cheap: no
 model is trained, and every step runs on either cohort unchanged, which is what
 makes the cross-cohort result a comparison rather than two measurements.
 
+\subsection{Comparison with the clinical grade}
+\label{sec:grade}
+
+ThyroidXL ships the ACR TIRADS grade its reporting radiologist assigned, which
+makes it possible to place the leak against the instrument actually used in
+clinic, on the same patients, in the same units. The grade is used as an ordinal
+score exactly as recorded, with nothing fitted to it, so its AUC is the
+discriminative value of the radiologist's own category assignment on this
+cohort.
+
+Three variants of the descriptor comparison are reported, so that the result
+cannot turn on a protocol choice. The first fits nothing and scores each descriptor on
+the two ThyroidXL splits independently, so that the measurement is replicated
+rather than made once. The second fits a threshold on the development
+patients and applies it unchanged to the held-out patients, which is the
+protocol a published model is evaluated under. The third holds the radiologist
+fixed: within each TIRADS stratum separately, the descriptor is scored on that
+stratum's patients alone.
+
+The third is the decisive one, and it is worth being explicit about why. A
+TIRADS stratum is a set of patients the reporting radiologist judged equivalent
+-- on margin, among the other four criteria of the scheme. A descriptor that
+still separates malignancy inside a single stratum is therefore carrying
+information that the grading did not record, which is a different and stronger
+statement than out-scoring the grade overall. Incremental value is additionally
+tested against the whole grade by the likelihood-ratio test of
+Section~\ref{sec:stats}.
+
 \subsection{The two-shuffle differential}
 
 A mask-shuffling control is informative only if the shuffle crosses the unit the
 label is attached to. We define two arms and take their difference.
-
-Let a patient $i$ have frames $\{x_{i,t}\}$ with masks $\{m_{i,t}\}$ and one
-label $y_i$.
 
 \textbf{Within-patient.} Permute $\{m_{i,t}\}$ among the frames of patient $i$
 alone. Image--mask correspondence is destroyed; the mask--label association is
@@ -505,7 +572,7 @@ the between-patient arm then reduces to permuting rows. Twenty derangements are
 drawn and the spread reported. At feature level the mask branch never sees the
 image, so there is no correspondence to destroy and the measurement isolates
 label transfer; the localisation term is covered by the region arms of
-Section~III-C.
+Section~\ref{sec:arms}.
 
 \begin{algorithm}[t]
 \caption{Two-shuffle differential}
@@ -562,6 +629,7 @@ with a different label, so the mask--label association it would have to disturb
 survives the shuffle untouched.
 
 \subsection{Statistics}
+\label{sec:stats}
 
 Comparisons on the same 739 patients use the DeLong test \cite{delong}.
 Cross-cohort comparisons involve different patients, where DeLong does not
