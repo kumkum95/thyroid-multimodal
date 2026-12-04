@@ -210,6 +210,20 @@ def main() -> None:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     cache = Path(args.cache)
     cache.mkdir(parents=True, exist_ok=True)
+
+    # Cached arrays are named by arm and size only, so a run on a different
+    # split would silently overwrite another split's features and every number
+    # downstream would move without anything complaining. Stamp the directory
+    # with the split it was built from and refuse to mix.
+    stamp = cache / "_split.json"
+    if stamp.exists():
+        was = json.loads(stamp.read_text())["split"]
+        if was != args.split:
+            raise SystemExit(
+                f"{cache} holds '{was}' features; refusing to write '{args.split}' "
+                f"over them. Use a different --cache directory.")
+    else:
+        stamp.write_text(json.dumps({"split": args.split}))
     print(f"  {len(df)} frames, {df[S.PATIENT_ID].nunique()} patients on {device}")
 
     results, extra = {}, {}
