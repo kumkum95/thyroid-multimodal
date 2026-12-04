@@ -162,7 +162,7 @@ def pipeline(out: Path) -> None:
 
 # --------------------------------------------------------------- figure two
 def shuffle(out: Path) -> None:
-    fig, ax = plt.subplots(figsize=(3.45, 2.75))
+    fig, ax = plt.subplots(figsize=(3.45, 2.10))
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1)
     ax.axis("off")
@@ -172,11 +172,13 @@ def shuffle(out: Path) -> None:
         ax.add_patch(FancyBboxPatch(
             (x, y), w, h, boxstyle="round,pad=0.004,rounding_size=0.012",
             linewidth=0.8, edgecolor=edge, facecolor=face, zorder=2))
-        ax.text(x + w / 2, y + h - 0.022, name, ha="center", va="top",
+        # Placed as fractions of the box, so the layout survives a change of
+        # figure height.
+        ax.text(x + w / 2, y + 0.80 * h, name, ha="center", va="center",
                 fontsize=5.8, color=edge, fontweight="bold", zorder=3)
-        ax.text(x + w / 2, y + h - 0.082, masks, ha="center", va="top",
+        ax.text(x + w / 2, y + 0.50 * h, masks, ha="center", va="center",
                 fontsize=5.6, color=INK, zorder=3)
-        ax.text(x + w / 2, y + 0.016, lab, ha="center", va="bottom",
+        ax.text(x + w / 2, y + 0.20 * h, lab, ha="center", va="center",
                 fontsize=5.6, color=INK, zorder=3)
 
     # ---- arm 1
@@ -185,16 +187,13 @@ def shuffle(out: Path) -> None:
     ax.text(0.0, 0.930, "permute masks among the frames of one patient",
             fontsize=5.6, color=MUTED, va="top")
 
-    patient(0.000, 0.700, 0.300, 0.165, "patient $i$",
+    patient(0.060, 0.690, 0.380, 0.185, "patient $i$",
             "$m_1\\ m_2\\ m_3$", "label $y_i$", GREY)
-    patient(0.420, 0.700, 0.300, 0.165, "patient $i$",
+    patient(0.560, 0.690, 0.380, 0.185, "patient $i$",
             "$m_3\\ m_1\\ m_2$", "label $y_i$", GREY)
-    arrow(ax, 0.300, 0.7825, 0.420, 0.7825)
-    ax.text(0.360, 0.800, "$\\pi$", ha="center", va="bottom", fontsize=6.0)
+    arrow(ax, 0.440, 0.7825, 0.560, 0.7825)
+    ax.text(0.500, 0.800, "$\\pi$", ha="center", va="bottom", fontsize=6.0)
 
-    ax.text(0.745, 0.7825, "the set of masks\nis unchanged, so\nthe pooled "
-            "feature is\nbit-for-bit equal", fontsize=5.5, color=INK,
-            va="center", ha="left")
     ax.add_patch(FancyBboxPatch(
         (0.000, 0.580), 1.000, 0.085,
         boxstyle="round,pad=0.004,rounding_size=0.012", linewidth=0.8,
@@ -209,16 +208,13 @@ def shuffle(out: Path) -> None:
     ax.text(0.0, 0.465, "give patient $i$ the masks of patient $\\sigma(i)$, "
             "$\\sigma$ a derangement", fontsize=5.6, color=MUTED, va="top")
 
-    patient(0.000, 0.235, 0.300, 0.165, "patient $i$",
+    patient(0.060, 0.225, 0.380, 0.185, "patient $i$",
             "$m_1\\ m_2\\ m_3$", "label $y_i$", GREY)
-    patient(0.420, 0.235, 0.300, 0.165, "patient $i$",
+    patient(0.560, 0.225, 0.380, 0.185, "patient $i$",
             "masks of $\\sigma(i)$", "label $y_i$", RED)
-    arrow(ax, 0.300, 0.3175, 0.420, 0.3175, col=RED[0])
-    ax.text(0.360, 0.335, "$\\sigma$", ha="center", va="bottom", fontsize=6.0,
+    arrow(ax, 0.440, 0.3175, 0.560, 0.3175, col=RED[0])
+    ax.text(0.500, 0.335, "$\\sigma$", ha="center", va="bottom", fontsize=6.0,
             color=RED[0])
-
-    ax.text(0.745, 0.3175, "the contour now\nbelongs to a\nstranger, and so\n"
-            "does its label", fontsize=5.5, color=INK, va="center", ha="left")
 
     ax.add_patch(FancyBboxPatch(
         (0.000, 0.015), 1.000, 0.175,

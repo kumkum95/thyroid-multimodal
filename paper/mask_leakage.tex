@@ -14,7 +14,7 @@
 \begin{document}
 
 \title{Annotation Shape Leakage in Thyroid Ultrasound:\\
-A Mask-Only Baseline and a Permutation Control That Detects It}
+A Mask-Only Baseline and a Between-Patient Permutation Control}
 
 \author{
 \IEEEauthorblockN{Kumkum}
@@ -90,9 +90,9 @@ Thyroid nodules are a common incidental finding on ultrasound and the great
 majority are benign, so the clinical problem is triage rather than detection:
 deciding which nodules justify fine-needle aspiration. ACR TIRADS \cite{tirads}
 scores composition, echogenicity, shape, margin and echogenic foci into a
-referral recommendation for exactly that decision, and automated classification
-is attractive because it addresses the same question from images already
-acquired, machine-learned decision support being now routine in the clinic
+referral recommendation for that decision, and automated classification is
+attractive because it answers the same question from images already acquired,
+machine-learned decision support being now routine in the clinic
 \cite{indiacom,icsccc}.
 
 Work on this problem has converged on one public benchmark and one
@@ -109,11 +109,10 @@ The masks carry the weight of these designs, and their role is argued the same
 way throughout: an expert outline localises the lesion, and localisation helps
 the network attend to the tissue that matters. That argument is about where the
 mask points. It says nothing about what the mask's own shape contains. The
-annotation was drawn by a reader with access to the case, in a retrospective
-cohort, possibly after the diagnosis was known. If drawing behaviour differs
-between benign and malignant cases for any reason, the outline is a channel
-through which the label reaches the model without passing through the anatomy at
-all.
+annotation was drawn by a reader with access to the case, possibly after the
+diagnosis was known; if drawing behaviour differs between benign and malignant
+cases for any reason, the outline is a channel through which the label reaches
+the model without passing through the anatomy.
 
 This paper asks what the masks are worth, and answers with the measurement the
 question invites: give a classifier the mask and nothing else. A frozen
@@ -160,24 +159,23 @@ annotation, or speaks to intent.
 
 ThyroidXL \cite{thyroidxl} is the first public thyroid ultrasound collection
 with pathology-confirmed labels, pixel-level lesion masks and a patient-level
-official split; its own baselines are image-level models aggregated to the
-patient by weighted majority voting, and are listed in
-Table~\ref{tab:published}. Sherif \emph{et al.} \cite{rcaf} were the first to
-decide at the patient level on that split, fusing a lesion-masked branch with a
-whole-frame context branch through a learned gate and aggregating frames by
-attention-based multiple-instance learning \cite{abmil}.
+official split; its own baselines are image-level models aggregated by weighted
+majority voting. Sherif \emph{et al.} \cite{rcaf} were the first to decide at
+the patient level on that split, fusing a lesion-masked branch with a whole-frame
+context branch through a learned gate and aggregating frames by attention-based
+multiple-instance learning \cite{abmil}.
 
-Methods of this family consume a mask at inference. Where the mask is predicted,
-the dependency is on a segmenter; where it is the shipped ground truth, the
-dependency is on the annotation. That distinction is already recorded: Zhang
-\emph{et al.} \cite{dictionary} tabulate their ThyroidXL comparators by mask
-access and label the ground-truth condition \emph{Oracle}, with the tiers given
-in Table~\ref{tab:published}. The premise that a ground-truth mask is not a fair
-input is therefore not ours and is not in dispute. What has not been measured is
+Methods of this family consume a mask at inference. Where it is predicted the
+dependency is on a segmenter; where it is the shipped ground truth, on the
+annotation. That distinction is already recorded: Zhang \emph{et al.}
+\cite{dictionary} tabulate their ThyroidXL comparators by mask access and label
+the ground-truth condition \emph{Oracle}, with the tiers in
+Table~\ref{tab:published}. The premise that a ground-truth mask is not a fair
+input is therefore not ours and is not in dispute; what has not been measured is
 how much of that four-point advantage is the outline carrying the diagnosis
-rather than the outline pointing at the tissue. Salama \emph{et al.}
-\cite{rlar} avoid the dependency altogether, and state the concern directly:
-segment-then-classify is a widespread choice whose cost is unexamined.
+rather than pointing at the tissue. Salama \emph{et al.} \cite{rlar} avoid the
+dependency altogether, calling segment-then-classify a widespread choice whose
+cost is unexamined.
 
 \subsection{Leakage through the shape of a region}
 
@@ -229,8 +227,8 @@ grade $\tau_i \in \{1,\dots,5\}$. ThyroidXL \cite{thyroidxl} is used with its
 official patient-level split; its frames are not tight lesion crops, the nodule
 occupying a median 4.6\% of the frame, so most of what an encoder sees was never
 the lesion. TN3K \cite{tn3k} is the independent-annotator control, used only to
-repeat the shape measurement. Frame-level quantities are pooled within a patient
-before anything is fitted, and descriptors are averaged over its frames.
+repeat the shape measurement. Everything is pooled to the patient before
+anything is fitted.
 
 \begin{table}[t]
 \caption{Summary of the experimental cohorts}
@@ -286,28 +284,27 @@ scikit-learn 1.9 and OpenCV 5.0.
 \label{sec:arms}
 
 The seven arms of Fig.~\ref{fig:pipeline} are built from the shipped mask $M$:
-a flat median-grey fill inside $M$; the same fill applied to a displaced copy of
-$M$, which removes the identical area and shape from the wrong place (mean IoU
-0.053); everything outside $M$ blanked; Telea inpainting of the region from its
-surroundings; the pixel patch from the displaced location pasted over the
-nodule, giving real speckle and matched local statistics; and the mask alone,
-white on black. The last three exist because the first two do not measure what
-they appear to: painting a region one flat colour leaves its silhouette behind,
-and here the silhouette is the thing under investigation.
+a flat median-grey fill inside $M$; the same fill on a displaced copy of $M$,
+removing the identical area and shape from the wrong place (mean IoU 0.053);
+everything outside $M$ blanked; Telea inpainting from the surroundings; the
+pixel patch from the displaced location pasted over the nodule, giving real
+speckle and matched local statistics; and the mask alone on black. The last
+three exist because the first two do not measure what they appear to: painting a
+region one flat colour leaves its silhouette behind, and here the silhouette is
+the thing under investigation.
 
 \subsection{The audit, and comparison with the clinical grade}
 \label{sec:grade}
 
 Algorithm~\ref{alg:audit} states the whole procedure. It is deliberately cheap:
-no model is trained, and every step runs on either cohort unchanged, which makes
-the cross-cohort result a comparison rather than two measurements. ThyroidXL
-ships the ACR TIRADS grade its reporting radiologist assigned, scored as an
-ordinal variable exactly as recorded with nothing fitted to it, so its AUC is
-the discriminative value of that assignment. Of the three descriptor variants in
-Algorithm~\ref{alg:audit}, the within-stratum one is decisive, because a stratum
-is a set of patients the radiologist judged equivalent on margin, so a
-descriptor that separates malignancy inside one carries information the grading
-did not record.
+nothing is trained, and every step runs on either cohort unchanged, which makes
+the cross-cohort result a comparison rather than two measurements. The ACR
+TIRADS grade is scored as an ordinal variable exactly as recorded with nothing
+fitted to it, so its AUC is the discriminative value of the radiologist's own
+assignment. Of the three descriptor variants, the within-stratum one is
+decisive: a stratum is a set of patients the radiologist judged equivalent on
+margin, so a descriptor that separates malignancy inside one carries information
+the grading did not record.
 
 \begin{algorithm}[t]
 \caption{Mask-leak audit for a benchmark that ships masks}
@@ -513,12 +510,22 @@ record, solidity scores 0.9942 in TIRADS 4 ($n=215$, 69 malignant), 0.9695 in
 TIRADS 5 ($n=297$) and 0.9441 in TIRADS 3. The effect is \emph{strongest}
 exactly where clinical assessment says there is least to tell apart.
 
+\begin{figure}[t]
+\centerline{\includegraphics[width=\columnwidth]{figs/fig_solidity.pdf}}
+\caption{Mask solidity by class, measured by identical code on both cohorts;
+bars are class medians. ThyroidXL's benign masks concentrate against the convex
+limit while the malignant ones spread downward; on TN3K, annotated by a
+different group, the classes are indistinguishable.}
+\label{fig:solidity}
+\end{figure}
+
 \textbf{Across annotators.} Bootstrapped, ThyroidXL solidity is 0.9864 (95\% CI
 0.9784--0.9930) against TN3K's 0.5808 (0.5365--0.6279), a difference of
-$+0.4057$ (95\% CI $+0.3574$ to $+0.4514$) on disjoint intervals. On ThyroidXL
-the benign interquartile range is 0.9868--0.9917, a width of 0.005, and 44.8\%
-of benign masks exceed 0.99 against 0.3\% of malignant ones. Hand-drawn anatomy
-does not concentrate like that.
+$+0.4057$ (95\% CI $+0.3574$ to $+0.4514$) on disjoint intervals.
+Fig.~\ref{fig:solidity} shows the two distributions: on ThyroidXL the benign
+interquartile range is 0.9868--0.9917, a width of 0.005, and 44.8\% of benign
+masks exceed 0.99 against 0.3\% of malignant ones. Hand-drawn anatomy does not
+concentrate like that.
 
 \subsection{The two-shuffle differential}
 
@@ -559,22 +566,21 @@ not evidence that a model avoided the shortcut; it is the expected output of a
 control that cannot move the label, and would read the same on a model that had
 learned nothing but the annotation. The other figure in common use fares no
 better: erasing the mask and reporting a large drop establishes that the mask
-matters, but not \emph{why}, since given a mask-only score of 0.9957,
-near-perfect performance with the mask and near-chance without it is exactly
-what a mask classifier would produce.
+matters, not \emph{why}, since given a mask-only 0.9957, near-perfect with the
+mask and near-chance without it is exactly a mask classifier's signature.
 
 \subsection{Comparison with published results}
 
 Table~\ref{tab:published} places the measurements beside every published result
-we are aware of on the same official split. The seven benchmark baselines are
-image-level models aggregated by majority voting and report no ROC-AUC, so they
-bound the image-level-to-patient-level gap rather than offering a like-for-like
-comparison. The ordering of the rest is the argument: mask-access methods occupy
-a band around 0.99, the best image-only result sits near 0.95, and a mask with
-every ultrasound pixel deleted outscores both, so the advantage mask-conditioned
-methods hold is accounted for in full by information present in the annotation
-and absent from the anatomy. The radiologist's grade alone reaches 0.9287, which
-no published method on this benchmark reports.
+we are aware of on the same official split. The benchmark's own seven baselines
+are image-level models aggregated by majority voting and report no ROC-AUC, the
+best reaching F1 0.824, so they bound the image-level-to-patient-level gap
+rather than offering a like-for-like comparison. The ordering of the rest is the
+argument: mask-access methods occupy a band around 0.99, the best image-only
+result sits near 0.95, and a mask with every ultrasound pixel deleted outscores
+both, so the advantage mask-conditioned methods hold is accounted for in full by
+information present in the annotation. The radiologist's grade alone reaches
+0.9287, which no published method here reports.
 
 \begin{table}[t]
 \caption{Comparison with published methods on the ThyroidXL official split
@@ -585,13 +591,7 @@ no published method on this benchmark reports.
 \toprule
 Method & Mask & F1 & ROC-AUC \\
 \midrule
-AlexNet \cite{thyroidxl}            & no  & 0.796 & --- \\
-ResNet-34 \cite{thyroidxl}          & no  & 0.839 & --- \\
-ResNet-50 \cite{thyroidxl}          & no  & 0.806 & --- \\
-EfficientNet-B6 \cite{thyroidxl}    & no  & 0.811 & --- \\
-EfficientNet-B7 \cite{thyroidxl}    & no  & 0.820 & --- \\
-VGG-11 BN \cite{thyroidxl}          & no  & 0.812 & --- \\
-VGG-13 BN \cite{thyroidxl}          & no  & 0.824 & --- \\
+Image-level baselines, best of 7 \cite{thyroidxl} & no & 0.824 & --- \\
 \midrule
 Best image-only \cite{dictionary}   & no        & --- & 0.9498 \\
 Seg-first radiomics \cite{dictionary} & predicted & --- & 0.8741 \\
@@ -613,13 +613,9 @@ we could not verify it. No claim here rests on this row.
 \section{Discussion}
 \label{sec:discussion}
 
-The result admits a narrow reading and a wide one, and only the narrow one is
-supported: in this release a mask contour predicts pathology better than the
-image, the radiologist and any published model of either; convexity rather than
-size carries it; and it does not survive a change of annotator.
-
-The wide reading -- that models reporting above 0.99 here would fail in
-deployment -- does not follow and we do not assert it. What follows is weaker
+Only the narrow reading of this result is supported. The wide one -- that
+models reporting above 0.99 here would fail in deployment -- does not follow and
+we do not assert it. What follows is weaker
 and still consequential: a reported figure on this benchmark does not by itself
 distinguish a model that has learned ultrasound from one that has learned an
 annotation. Where test-time masks come from a segmenter the dependency shifts
@@ -648,9 +644,9 @@ individual scalar.
 
 \textbf{What would settle it.} A second annotation pass over a few hundred cases
 by readers blinded to the outcome would be decisive, and would refute this paper
-if solidity still separated the classes on the re-drawn masks.
-Algorithm~\ref{alg:audit} trains nothing and runs in minutes, so a benchmark
-that ships masks can also run it on itself before release.
+if solidity still separated the re-drawn masks. Algorithm~\ref{alg:audit} trains
+nothing and runs in minutes, so a benchmark shipping masks can run it on itself
+before release.
 
 \section{Conclusion}
 \label{sec:conclusion}
@@ -674,7 +670,7 @@ through the choice of region, and no imputation of the fill removes it.
 The recommendation is one line of protocol. Any benchmark result conditioned on
 supplied masks should carry a mask-only baseline and a permutation that crosses
 the unit the label is attached to. Both are cheaper than the model being
-validated, and on this benchmark either would have been decisive.
+validated, and either would have been decisive here.
 
 \begin{thebibliography}{00}
 
