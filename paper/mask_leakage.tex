@@ -285,9 +285,9 @@ scikit-learn 1.9 and OpenCV 5.0.
 \label{sec:arms}
 
 Module 1 of Fig.~\ref{fig:arch} shows the seven arms built from the shipped
-mask $M$. Two need defining: \textbf{blank\_shift} blanks a displaced copy of
+mask $M$. Two need defining: \texttt{blank\_shift} blanks a displaced copy of
 $M$, removing the identical area and shape from the wrong place (mean IoU with
-the true mask 0.053), and \textbf{copy\_fill} pastes the pixel patch from that
+the true mask 0.053), and \texttt{copy\_fill} pastes the pixel patch from that
 displaced location over the nodule, giving real speckle and matched local
 statistics. The inpainting, copy and canvas arms exist because a flat fill does
 not measure what it appears to: painting a region one colour leaves its
@@ -465,17 +465,17 @@ have in common.
 Four results rule out the clinically respectable reading, that irregular margins
 are simply diagnostic.
 
-\textbf{Magnitude.} Solidity at 0.9864 exceeds the dataset's own TIRADS grade on
+Solidity at 0.9864 exceeds the dataset's own TIRADS grade on
 the identical 739 patients (0.9287), with a paired DeLong $z=6.24$,
 $p=4.5\times10^{-10}$. Margin irregularity is one of five ACR TIRADS criteria
 \cite{tirads}, and a single scalar cannot out-perform an assessment that already
 includes it unless it carries something that assessment does not.
 
-\textbf{Incremental value.} Added on top of a thermometer-encoded TIRADS,
+Added on top of a thermometer-encoded TIRADS,
 solidity gives $\chi^{2}=320.0$ on one degree of freedom,
 $p=1.4\times10^{-71}$.
 
-\textbf{Within stratum.} Held inside a single TIRADS category, where the
+Held inside a single TIRADS category, where the
 radiologist graded margin among everything else and found no difference to
 record, solidity scores 0.9942 in TIRADS 4 ($n=215$, 69 malignant), 0.9695 in
 TIRADS 5 ($n=297$) and 0.9441 in TIRADS 3. The effect is \emph{strongest}
@@ -490,7 +490,7 @@ different group, the classes are indistinguishable.}
 \label{fig:solidity}
 \end{figure}
 
-\textbf{Across annotators.} Bootstrapped, ThyroidXL solidity is 0.9864 (95\% CI
+Across annotators, bootstrapped, ThyroidXL solidity is 0.9864 (95\% CI
 0.9784--0.9930) against TN3K's 0.5808 (0.5365--0.6279), a difference of
 $+0.4057$ (95\% CI $+0.3574$ to $+0.4514$) on disjoint intervals.
 Fig.~\ref{fig:solidity} shows the two distributions: on ThyroidXL the benign
@@ -602,7 +602,8 @@ convention closer to an ellipse tool, which the ellipse-IoU figures fit.
 Distinguishing these needs information only the dataset authors hold, so we
 frame it as a question to them.
 
-\textbf{Limitations.} The cross-annotator control rests on one external cohort,
+Limitations follow from the data and the protocol. The cross-annotator
+control rests on one external cohort,
 and TN3K ships one label per image with no patient grouping, so the differential
 cannot be repeated there as a negative control. The differential is instantiated
 at the feature level, which isolates label transfer but cannot see the
@@ -613,9 +614,9 @@ comparison in Section~\ref{sec:attrib} is not between independent observers.
 Finally, solidity is not the whole leak: the region arms score above every
 individual scalar.
 
-\textbf{What would settle it.} A second annotation pass over a few hundred cases
-by readers blinded to the outcome would be decisive, and would refute this paper
-if solidity still separated the re-drawn masks. Algorithm~\ref{alg:audit} trains
+What would settle the mechanism is a second annotation pass over a few hundred
+cases by readers blinded to the outcome, which would refute this paper if
+solidity still separated the re-drawn masks. Algorithm~\ref{alg:audit} trains
 nothing and runs in minutes, so a benchmark shipping masks can run it on itself
 before release.
 
