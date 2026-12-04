@@ -227,8 +227,7 @@ grade $\tau_i \in \{1,\dots,5\}$. ThyroidXL \cite{thyroidxl} is used with its
 official patient-level split; its frames are not tight lesion crops, the nodule
 occupying a median 4.6\% of the frame, so most of what an encoder sees was never
 the lesion. TN3K \cite{tn3k} is the independent-annotator control, used only to
-repeat the shape measurement. Everything is pooled to the patient before
-anything is fitted.
+repeat the shape measurement.
 
 \begin{table}[t]
 \caption{Summary of the experimental cohorts}
@@ -253,20 +252,22 @@ value near chance, so it inflates the independent cohort's figure and not
 ThyroidXL's, making the cross-cohort comparison conservative.
 
 \begin{figure*}[t]
-\centerline{\includegraphics[width=\textwidth]{figs/fig_pipeline.pdf}}
-\caption{The measurement pipeline, with every size and hyper-parameter it was
-run at. Nothing is trained: the encoder is frozen ImageNet weights and only the
-linear head is fitted, once per fold. The upper lane is the probe, which reads
-one of seven region arms per frame and pools to one row per patient; the lower
-lane holds the mask geometry, which never reaches the encoder, and the two
-measurements that read off the pooled features.}
-\label{fig:pipeline}
+\centerline{\includegraphics[width=\textwidth]{figs/fig_architecture.pdf}}
+\caption{The audit, with every size and hyper-parameter it was run at. Module 1
+builds the seven region arms from one held-out frame (solidity 0.9848, benign),
+each panel carrying the frozen probe's score over all 739 patients and what the
+arm leaves behind. Module 2 is the probe itself: nothing is trained, the encoder
+is frozen ImageNet weights, and only the linear head is fitted, once per fold.
+Module 3 is the three measurements, including the two-shuffle differential,
+whose arm 1 is provably the identity under patient-level pooling and whose arm 2
+moves the label with the contour.}
+\label{fig:arch}
 \end{figure*}
 
 \subsection{A deliberately neutral probe}
 \label{sec:probe}
 
-Fig.~\ref{fig:pipeline} gives the whole instrument, and every measurement uses
+Fig.~\ref{fig:arch} gives the whole instrument, and every measurement uses
 it: a frozen ImageNet-pretrained EfficientNet-B0 \cite{effnet,imagenet} with no
 thyroid training of any kind, one row per patient holding the mean of its
 frames' features, and a logistic regression scored by stratified grouped
@@ -283,15 +284,14 @@ scikit-learn 1.9 and OpenCV 5.0.
 \subsection{Region arms}
 \label{sec:arms}
 
-The seven arms of Fig.~\ref{fig:pipeline} are built from the shipped mask $M$:
-a flat median-grey fill inside $M$; the same fill on a displaced copy of $M$,
-removing the identical area and shape from the wrong place (mean IoU 0.053);
-everything outside $M$ blanked; Telea inpainting from the surroundings; the
-pixel patch from the displaced location pasted over the nodule, giving real
-speckle and matched local statistics; and the mask alone on black. The last
-three exist because the first two do not measure what they appear to: painting a
-region one flat colour leaves its silhouette behind, and here the silhouette is
-the thing under investigation.
+Module 1 of Fig.~\ref{fig:arch} shows the seven arms built from the shipped
+mask $M$. Two need defining: \textbf{blank\_shift} blanks a displaced copy of
+$M$, removing the identical area and shape from the wrong place (mean IoU with
+the true mask 0.053), and \textbf{copy\_fill} pastes the pixel patch from that
+displaced location over the nodule, giving real speckle and matched local
+statistics. The inpainting, copy and canvas arms exist because a flat fill does
+not measure what it appears to: painting a region one colour leaves its
+silhouette behind, and here the silhouette is the thing under investigation.
 
 \subsection{The audit, and comparison with the clinical grade}
 \label{sec:grade}
@@ -337,7 +337,7 @@ the grading did not record.
 \subsection{The two-shuffle differential}
 
 A mask-shuffling control is informative only if the shuffle crosses the unit the
-label is attached to. Fig.~\ref{fig:shuffle} and Algorithm~\ref{alg:shuffle}
+label is attached to. Module 3 of Fig.~\ref{fig:arch} and Algorithm~\ref{alg:shuffle}
 give the two arms: a within-patient permutation destroys image--mask
 correspondence while leaving the mask--label association untouched, measuring
 \emph{localisation value}, and a between-patient derangement destroys both,
@@ -391,18 +391,6 @@ quantity is unchanged. For any patient-pooled model with a separate mask branch,
 within-patient mask permutation has exactly zero power against a mask-shape
 shortcut -- not low power, zero, by construction.
 
-\begin{figure}[t]
-\centerline{\includegraphics[width=\columnwidth]{figs/fig_shuffle.pdf}}
-\caption{The two-shuffle differential. Arm 1, the control in current use,
-permutes masks among the frames of one patient by $\pi$; under patient-level
-pooling the set of masks is unchanged, so the feature matrix returns identical.
-Arm 2 gives patient $i$ the masks of patient $\sigma(i)$ under a derangement,
-which moves the label with the contour. Only the difference between the two
-arms is interpretable, because arm 2 alone would also destroy the localisation
-value that an honest mask carries.}
-\label{fig:shuffle}
-\end{figure}
-
 \subsection{Statistics}
 \label{sec:stats}
 
@@ -423,35 +411,18 @@ named.
 
 \subsection{Removing the lesion raises the score}
 
-Table~\ref{tab:arms} gives the region arms, ordered monotonically in how cleanly
-the outline is rendered and inversely in how much anatomy survives. A procedure
-intended to remove information adds it, because what it draws is worth more than
-what it erases. Region-occlusion ablation is therefore unavailable here: ROAR
-\cite{roar} and ROAD \cite{road} debias the fill, but the leak passes through
-the choice of region, and every arm respecting the mask boundary scores above
-the unmodified baseline. Each arm is one out-of-fold estimate; the twenty
-derangements of Table~\ref{tab:shuffle} vary with a standard deviation of
-0.0124, an order of magnitude below these differences.
-
-\begin{table}[t]
-\caption{Region arms, frozen probe, 739 held-out patients}
-\label{tab:arms}
-\centering
-\begin{tabular}{lcl}
-\toprule
-Arm & ROC-AUC & What is left behind \\
-\midrule
-none (baseline)       & 0.7776 & --- \\
-copy\_fill            & 0.8190 & a faint seam \\
-blank\_nodule         & 0.9146 & a hard contour \\
-blank\_shift          & 0.9283 & contour, lesion intact \\
-inpaint\_nodule       & 0.9534 & a starburst on the mask \\
-nodule\_only          & 0.9791 & contour and lesion \\
-\textbf{mask\_canvas} & \textbf{0.9957} & \textbf{nothing but the contour} \\
-label permutation     & 0.4931 & harness check \\
-\bottomrule
-\end{tabular}
-\end{table}
+Module 1 of Fig.~\ref{fig:arch} gives the seven region arms with their scores.
+The unmodified frames yield 0.7776; a flat fill that deletes the lesion but
+draws the mask exactly \emph{raises} it to 0.9146, blanking a displaced copy of
+the same shape raises it further to 0.9283 at a mask overlap of 0.053, and the
+mask alone on a black canvas gives 0.9957. The ordering is monotone in how
+cleanly the outline is rendered and inverse to how much anatomy survives: a
+procedure intended to remove information adds it, because what it draws is worth
+more than what it erases. Region-occlusion ablation is therefore unavailable
+here, since ROAR \cite{roar} and ROAD \cite{road} debias the fill while the
+leak passes through the choice of region. Each arm is one out-of-fold estimate;
+the twenty derangements of Table~\ref{tab:shuffle} vary with a standard
+deviation of 0.0124, an order of magnitude below these differences.
 
 \subsection{The leak is solidity}
 
