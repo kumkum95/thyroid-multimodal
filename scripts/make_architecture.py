@@ -40,16 +40,39 @@ GREY = ("#8a8a8a", "#F4F4F4")
 INK = "#1a1a1a"
 MUTED = "#6b6b6b"
 
-# arm key, caption, score, what survives
+# arm key, caption, what survives. The scores are NOT written here: they are
+# read from the ablation's own results file at draw time, so the figure cannot
+# drift from the experiment it depicts.
 ARMS = [
-    ("none", "none", "0.7776", "the frame as shipped"),
-    ("copy_fill", "copy\\_fill", "0.8190", "a faint seam"),
-    ("blank_nodule", "blank\\_nodule", "0.9146", "a hard contour"),
-    ("blank_shift", "blank\\_shift", "0.9283", "contour, lesion intact"),
-    ("inpaint_nodule", "inpaint\\_nodule", "0.9534", "a starburst on the mask"),
-    ("nodule_only", "nodule\\_only", "0.9791", "contour and lesion"),
-    ("mask_canvas", "mask\\_canvas", "0.9957", "nothing but the contour"),
+    ("none", "none", "the frame as shipped"),
+    ("copy_fill", "copy\\_fill", "a faint seam"),
+    ("blank_nodule", "blank\\_nodule", "a hard contour"),
+    ("blank_shift", "blank\\_shift", "contour, lesion intact"),
+    ("inpaint_nodule", "inpaint\\_nodule", "a starburst on the mask"),
+    ("nodule_only", "nodule\\_only", "contour and lesion"),
+    ("mask_canvas", "mask\\_canvas", "nothing but the contour"),
 ]
+
+
+def load_scores(results: str) -> dict:
+    """The arm scores, straight from the ablation's own output file.
+
+    Hard-coding them in the figure would let the picture and the experiment
+    drift apart silently, which is exactly the sort of thing this paper is
+    about. If the file is missing, the figure refuses to draw.
+    """
+    import json
+
+    p = Path(results)
+    if not p.exists():
+        raise SystemExit(
+            f"{p} not found -- run scripts/run_thyroidxl_ablation.py first; "
+            "the figure reports measured scores and will not invent them.")
+    auc = json.loads(p.read_text())["arm_auc"]
+    missing = [a for a, _, _ in ARMS if a not in auc]
+    if missing:
+        raise SystemExit(f"no score recorded for {missing} in {p}")
+    return auc
 
 
 def ieee_style() -> None:
@@ -146,10 +169,11 @@ def arr(ax, x0, y0, x1, y1, col=INK):
                                  shrinkA=1, shrinkB=1, zorder=5))
 
 
-def build(root, masks_root, out: Path) -> None:
+def build(root, masks_root, results, out: Path) -> None:
     import cv2
     from scripts.run_thyroidxl_ablation import apply_arm
 
+    auc = load_scores(results)
     img_path, mask_path, sol = pick_frame(root, masks_root)
     im = Image.open(img_path).convert("RGB")
     m = np.asarray(Image.open(mask_path)) > 0
@@ -186,10 +210,10 @@ def build(root, masks_root, out: Path) -> None:
 
     x0 = x + s + 0.34
     step = (W - PAD - 0.14 - x0) / 7.0
-    for k, (arm, cap, auc, left) in enumerate(ARMS):
+    for k, (arm, cap, left) in enumerate(ARMS):
         panel, _ = apply_arm(im, m, arm)
         thumb(ax, panel, x0 + k * step, ty, s, cap.replace("\\_", "_"),
-              [f"AUC {auc}", left],
+              [f"AUC {auc[arm]:.4f}", left],
               box=RED[0] if arm == "mask_canvas" else "#555555")
 
     ax.text(W / 2, y1 + 0.085,
@@ -279,10 +303,12 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default="data/thyroidxl_images")
     ap.add_argument("--masks", default="data/thyroidxl_masks")
+    ap.add_argument("--results",
+                    default="outputs/probe/thyroidxl_ablation_test.json")
     ap.add_argument("--out", default="paper/figs/fig_architecture")
     args = ap.parse_args()
     ieee_style()
-    build(args.root, args.masks, Path(args.out))
+    build(args.root, args.masks, args.results, Path(args.out))
 
 
 if __name__ == "__main__":
