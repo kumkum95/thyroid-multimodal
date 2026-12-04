@@ -1,0 +1,75 @@
+% Comparison tables for the multimodal paper (image + clinical, no mask).
+%
+% Three blocks on purpose, because the obvious single table would compare
+% things that are not comparable:
+%
+%   I   same benchmark, same official split -- the only place a raw AUC
+%       comparison is meaningful
+%   II  image + clinical fusion elsewhere -- compared by the GAIN OVER THE
+%       CLINICAL GRADE, not by raw AUC, because a raw AUC mostly reports how
+%       hard the cohort was
+%   III multi-imaging-modality work -- listed to be set aside, because
+%       "multimodal" there means B-mode plus elastography or CT, not imaging
+%       plus patient data
+%
+% Provenance is a column, not a footnote. Every row we have not read in full
+% is marked, after an earlier draft of the companion paper was built on a
+% comparator that turned out to be unverifiable.
+
+\begin{table}[t]
+\caption{Published results on the ThyroidXL official split (739 test
+patients). The benchmark's own baselines report no ROC-AUC, so they are
+entered on F1; everything else is entered on patient-level ROC-AUC.}
+\label{tab:same-split}
+\centering
+\begin{tabular}{llccc}
+\toprule
+Method & Inputs & Mask & F1 & ROC-AUC \\
+\midrule
+\multicolumn{5}{l}{\emph{benchmark baselines, image level aggregated by
+weighted majority vote}} \\
+VGG-13 BN \cite{thyroidxl}          & image & no & 0.824 & --- \\
+EfficientNet-B7 \cite{thyroidxl}    & image & no & 0.820 & --- \\
+\emph{(five further baselines, F1 0.796--0.812)} & image & no & & \\
+\midrule
+\multicolumn{5}{l}{\emph{patient level}} \\
+Seg-first radiomics \cite{dictionary} & image & predicted & --- & 0.8741 \\
+Best image-only \cite{dictionary}     & image & no        & --- & 0.9498 \\
+Oracle radiomics \cite{dictionary}    & image & truth     & --- & 0.9890 \\
+TU1.0 \cite{dictionary}               & image & truth     & --- & 0.9921 \\
+RCAF \cite{rcaf}$^{\ddagger}$         & image & truth     & 0.956 & 0.993 \\
+\midrule
+\multicolumn{5}{l}{\emph{this work, no mask in any input}} \\
+Frozen probe, image only            & image          & no & --- & 0.8325 \\
+TIRADS as recorded                  & clinical       & no & --- & 0.9287 \\
+Clinical (age, sex, TIRADS)         & clinical       & no & --- & 0.9404 \\
+\textbf{Late fusion}                & \textbf{image $+$ clinical} & \textbf{no}
+                                    & --- & \textbf{0.9497} \\
+\bottomrule
+\end{tabular}
+\\[2pt]
+\footnotesize $^{\ddagger}$ not read: the article is paywalled and three
+retrieval routes failed, so this row is quoted at second hand and no claim
+here rests on it. Every other row above was read in full.
+\end{table}
+
+\begin{table}[t]
+\caption{Image-plus-clinical fusion, compared by what it adds to the clinical
+grade rather than by raw AUC. A raw AUC mostly reports how hard the cohort
+was; the gain over the grade is the part attributable to the model.}
+\label{tab:gain}
+\centering
+\begin{tabular}{lccc}
+\toprule
+ & Grade alone & Fused & Gain \\
+\midrule
+ThyrAI \cite{thyrai}$^{\ddagger}$ & 0.856 & 0.924 & $+0.068$ \\
+\textbf{This work}                & \textbf{0.9287} & \textbf{0.9497}
+                                  & $\mathbf{+0.021}$ \\
+\bottomrule
+\end{tabular}
+\\[2pt]
+\footnotesize $^{\ddagger}$ not read: the preprint page did not serve its text
+to us, so these two numbers come from a search summary and are reported as
+indicative only. Different cohort, and the evaluation level is unconfirmed.
+\end{table}
