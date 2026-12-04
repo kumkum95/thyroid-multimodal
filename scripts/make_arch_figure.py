@@ -1,20 +1,19 @@
-"""The measurement pipeline, drawn with every size and hyper-parameter on it.
+"""The two diagrams for the paper, drawn in the house style of the group's
+earlier conference papers: coloured rounded stage boxes, a left-to-right flow,
+bracket labels for the level a stage operates at.
 
     python scripts/make_arch_figure.py
 
-There is no trained architecture in this paper -- that is the point of it -- so
-the figure documents the instrument instead: what enters, what each arm does to
-a frame, the exact tensor shapes through a frozen encoder, how frames become one
-row per patient, and the three measurements that read off the result.
+fig_pipeline  the measurement pipeline, full page width. There is no trained
+              architecture in this paper -- that is the point of it -- so the
+              diagram documents the instrument, with every size on it.
 
-Needs no data. It is a diagram, so it regenerates anywhere.
+fig_shuffle   the two-shuffle differential, one column wide. Arm 1 is the
+              control the field runs and arm 2 is the one that moves the label;
+              the picture is the argument, so it is worth a figure of its own.
 
-Label text is matplotlib mathtext, NOT LaTeX: no \\emph, no \\!, and underscores
-are written plainly because the strings are never passed through TeX.
-
-Colours are the two validated hues already used in fig_solidity (CVD dE 18.1
-protan, normal-vision dE 26.5). Every box is also distinguished by position and
-by its own text, so the figure survives greyscale printing.
+Neither needs data. Label text is matplotlib mathtext, NOT LaTeX: no \\emph, no
+\\!, and underscores are written plainly because nothing goes through TeX.
 """
 
 from __future__ import annotations
@@ -27,17 +26,14 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
 
-ACCENT = "#2A6FA8"     # the frozen encoder and the scoring protocol
-WARN = "#C0452F"       # the arms, one of which deletes every ultrasound pixel
+# Stage fills, kept pale so black text stays legible and the figure survives
+# greyscale printing; the edge colour carries the identity, not the fill.
+BLUE = ("#2A6FA8", "#E8F0F7")      # the frozen encoder
+RED = ("#C0452F", "#FBECE9")       # anything that touches the annotation
+GREEN = ("#3B7A57", "#EAF3EE")     # measurement and scoring
+GREY = ("#6b6b6b", "#F2F2F2")      # inputs and plumbing
 INK = "#1a1a1a"
-GREY = "#6b6b6b"
-FACE = "#f4f4f4"
-EDGE = "#9a9a9a"
-
-TITLE_FS = 6.3
-BODY_FS = 5.3
-ARROW_FS = 5.3
-LINE_DY = 0.0350      # keep 8 lines inside a 0.315-high box
+MUTED = "#6b6b6b"
 
 
 def ieee_style() -> None:
@@ -51,122 +47,192 @@ def ieee_style() -> None:
     })
 
 
-def box(ax, x, y, w, h, title, lines, *, edge=EDGE, face=FACE, tcol=INK,
-        lw=0.7):
+def box(ax, x, y, w, h, title, lines, pal=GREY, *, tfs=6.5, bfs=5.5,
+        dy=0.052, lw=0.8):
+    edge, face = pal
     ax.add_patch(FancyBboxPatch(
-        (x, y), w, h, boxstyle="round,pad=0.004,rounding_size=0.012",
+        (x, y), w, h, boxstyle="round,pad=0.004,rounding_size=0.015",
         linewidth=lw, edgecolor=edge, facecolor=face, zorder=2))
-    ax.text(x + w / 2, y + h - 0.026, title, ha="center", va="top",
-            fontsize=TITLE_FS, color=tcol, fontweight="bold", zorder=3)
+    ax.text(x + w / 2, y + h - 0.035, title, ha="center", va="top",
+            fontsize=tfs, color=edge, fontweight="bold", zorder=3)
     for k, s in enumerate(lines):
-        ax.text(x + w / 2, y + h - 0.070 - k * LINE_DY, s, ha="center",
-                va="top", fontsize=BODY_FS, color=GREY, zorder=3)
+        ax.text(x + w / 2, y + h - 0.035 - (k + 1) * dy - 0.012, s,
+                ha="center", va="top", fontsize=bfs, color=INK, zorder=3)
 
 
-def arrow(ax, x0, y0, x1, y1, *, col=INK, rad=0.0):
+def arrow(ax, x0, y0, x1, y1, *, col=INK, rad=0.0, lw=0.8):
     ax.add_patch(FancyArrowPatch(
-        (x0, y0), (x1, y1), arrowstyle="-|>", mutation_scale=6.0,
-        linewidth=0.7, color=col, zorder=4,
-        connectionstyle=f"arc3,rad={rad}", shrinkA=1.0, shrinkB=1.0))
+        (x0, y0), (x1, y1), arrowstyle="-|>", mutation_scale=7.0,
+        linewidth=lw, color=col, zorder=4,
+        connectionstyle=f"arc3,rad={rad}", shrinkA=1.5, shrinkB=1.5))
 
 
-def build(out: Path) -> None:
-    fig, ax = plt.subplots(figsize=(7.16, 2.56))
+def bracket(ax, x0, x1, y, label):
+    ax.plot([x0, x1], [y, y], lw=0.6, color=MUTED, zorder=1)
+    for xx in (x0, x1):
+        ax.plot([xx, xx], [y - 0.018, y], lw=0.6, color=MUTED, zorder=1)
+    ax.text((x0 + x1) / 2, y + 0.012, label, ha="center", va="bottom",
+            fontsize=6.0, color=MUTED, style="italic")
+
+
+# --------------------------------------------------------------- figure one
+def pipeline(out: Path) -> None:
+    fig, ax = plt.subplots(figsize=(7.16, 2.30))
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1)
     ax.axis("off")
 
-    TOP, H = 0.545, 0.355          # the probe path
-    BOT, HB = 0.025, 0.345         # the two auxiliary measurements
+    TOP, H = 0.455, 0.400
+    BOT, HB = 0.015, 0.320
 
-    box(ax, 0.000, TOP, 0.133, H, "Cohort",
-        ["ThyroidXL test:", "739 patients,", "2094 frames,",
-         "1 mask per frame", "(TN3K: 614 images,", "masks only)"])
+    box(ax, 0.000, TOP, 0.137, H, "Patient exam",
+        ["$T_i$ frames $x_{i,t}$", "+ lesion masks $m_{i,t}$",
+         "739 patients,", "2094 frames", "median 4.6% of frame"], GREY)
 
-    box(ax, 0.150, TOP, 0.152, H, "Region arm",
-        ["one of 7, per frame", "none", "blank_nodule", "blank_shift",
-         "nodule_only", "inpaint_nodule", "copy_fill", "mask_canvas"],
-        edge=WARN)
+    box(ax, 0.157, TOP, 0.182, H, "Region arm (1 of 7)",
+        ["none  |  nodule_only", "blank_nodule  |  copy_fill",
+         "blank_shift (IoU 0.053)", "inpaint_nodule (Telea)",
+         "mask_canvas: mask alone"], RED)
 
-    box(ax, 0.319, TOP, 0.139, H, "Preprocess",
+    box(ax, 0.359, TOP, 0.139, H, "Preprocess",
         ["resize $256 \\times 256$", "bilinear, RGB 3 ch",
-         "ImageNet mean/std", "mask canvases take",
-         "the identical transform"])
+         "ImageNet mean/std", "identical for every arm"], GREY)
 
-    box(ax, 0.475, TOP, 0.152, H, "Encoder (frozen)",
-        ["EfficientNet-B0", "torchvision,", "ImageNet weights",
-         "no thyroid training", "classifier replaced", "by Identity"],
-        edge=ACCENT, tcol=ACCENT, lw=1.0)
+    box(ax, 0.518, TOP, 0.152, H, "Frozen encoder",
+        ["EfficientNet-B0", "torchvision, ImageNet", "no thyroid training",
+         "classifier $\\rightarrow$ Identity"], BLUE)
 
-    box(ax, 0.644, TOP, 0.152, H, "Pool to patient",
+    box(ax, 0.690, TOP, 0.140, H, "Patient pooling",
         ["mean over the $T_i$", "frames of patient $i$", "",
-         "$739 \\times 1280$", "one row per patient"])
+         "$739 \\times 1280$"], GREY)
 
-    box(ax, 0.813, TOP, 0.187, H, "Head and protocol",
-        ["StandardScaler", "LogisticRegression", "$C = 0.1$, 2000 iter",
-         "StratifiedGroupKFold", "$k = 5$, seed 0",
-         "out-of-fold pooled AUC"], edge=ACCENT)
+    box(ax, 0.850, TOP, 0.150, H, "Head + protocol",
+        ["StandardScaler", "LogReg $C\\!=\\!0.1$, 2000 it", "GroupKFold $k=5$",
+         "OOF pooled ROC-AUC"], GREEN)
 
     y = TOP + H / 2
-    for x0, x1 in [(0.133, 0.150), (0.302, 0.319), (0.458, 0.475),
-                   (0.627, 0.644), (0.796, 0.813)]:
+    for x0, x1 in [(0.137, 0.157), (0.339, 0.359), (0.498, 0.518),
+                   (0.670, 0.690), (0.830, 0.850)]:
         arrow(ax, x0, y, x1, y)
+    ax.text(0.508, TOP + H + 0.030, "$256^2 \\times 3$", ha="center",
+            va="bottom", fontsize=5.6, color=INK)
+    ax.text(0.680, TOP + H + 0.030, "1280-d", ha="center", va="bottom",
+            fontsize=5.6, color=INK)
 
-    # Tensor shapes go ABOVE the lane; between the boxes there is no room.
-    for xc, lab in [(0.4665, "$256^2 \\times 3$"), (0.6355, "1280-d")]:
-        ax.text(xc, TOP + H + 0.015, lab, ha="center", va="bottom",
-                fontsize=ARROW_FS, color=INK)
+    bracket(ax, 0.000, 0.670, 0.955, "frame level")
+    bracket(ax, 0.690, 1.000, 0.955, "patient level")
 
-    box(ax, 0.000, BOT, 0.228, HB, "Shape descriptors",
-        ["no encoder, no pixel values",
-         "largest external contour (OpenCV)",
-         "solidity $= A/A_{hull}$, extent,",
-         "circularity $4 \\pi A/P^2$,",
-         "ellipse IoU, aspect ratio,",
-         "area fraction, perimeter",
-         "mean over the patient's frames",
-         "TN3K masks thresholded at 127"])
+    # The geometry branch never reaches the encoder.
+    box(ax, 0.157, BOT, 0.282, HB, "Mask geometry (no encoder)",
+        ["largest external contour, OpenCV",
+         "solidity $A/A_{hull}$, extent, circularity,",
+         "ellipse IoU, aspect, area, perimeter",
+         "mean per patient; TN3K cut at 127"],
+        RED, tfs=6.2, bfs=5.4, dy=0.058)
 
-    box(ax, 0.256, BOT, 0.206, HB, "Attribution tests",
-        ["vs. TIRADS on the same 739",
-         "patients: paired DeLong",
-         "within one TIRADS stratum alone",
-         "LR test over thermometer TIRADS",
-         "cross-cohort: 2000x bootstrap",
-         "direction-free $\\max(a, 1-a)$"])
+    box(ax, 0.459, BOT, 0.246, HB, "Attribution tests",
+        ["paired DeLong vs. TIRADS",
+         "within one TIRADS stratum",
+         "LR test over the grade",
+         "cross-cohort bootstrap, 2000x"],
+        GREEN, tfs=6.2, bfs=5.4, dy=0.058)
 
-    box(ax, 0.490, BOT, 0.222, HB, "Two-shuffle differential",
-        ["concat [image | mask], $2560$-d",
-         "arm 1: permute within patient $i$",
-         "$\\Rightarrow$ identical matrix (proved)",
-         "arm 2: masks of patient $\\sigma(i)$,",
-         "$\\sigma$ a derangement; 20 draws",
-         "reported as mean $\\pm$ s.d."])
-
-    box(ax, 0.750, BOT, 0.250, HB, "Reported quantities",
-        ["mask-only vs. image-only AUC",
-         "leak $=$ arm1 $-$ arm2 $= +0.2316$",
-         "label-permutation check $\\approx 0.49$",
-         "patient-level scores throughout",
-         "no patient in two folds"])
+    box(ax, 0.725, BOT, 0.275, HB, "Two-shuffle differential",
+        ["image $\\oplus$ mask, $2560$-d (Fig. 2)",
+         "arm 1 within patient: identity",
+         "arm 2 between patients, 20 draws",
+         "the difference is the leak"], GREEN, tfs=6.2, bfs=5.4, dy=0.058)
 
     yb = BOT + HB / 2
-    arrow(ax, 0.228, yb, 0.256, yb)
-    arrow(ax, 0.462, yb, 0.490, yb, col=GREY)
-    arrow(ax, 0.712, yb, 0.750, yb)
+    arrow(ax, 0.439, yb, 0.459, yb)
+    arrow(ax, 0.705, yb, 0.725, yb)
+    arrow(ax, 0.0685, TOP, 0.0685, yb, col=MUTED)
+    arrow(ax, 0.0685, yb, 0.157, yb, col=MUTED)
+    ax.text(0.082, TOP - 0.075, "masks only", ha="left", va="top",
+            fontsize=5.6, color=MUTED)
+    arrow(ax, 0.745, TOP, 0.835, BOT + HB, col=MUTED, rad=-0.18)
+    ax.text(0.905, TOP - 0.070, "pooled features", ha="center", va="top",
+            fontsize=5.6, color=MUTED)
 
-    # Masks branch out of the cohort and bypass the encoder entirely.
-    arrow(ax, 0.0665, TOP, 0.0665, BOT + HB, col=GREY)
-    ax.text(0.078, (TOP + BOT + HB) / 2, "masks only,\nno pixel values",
-            ha="left", va="center", fontsize=ARROW_FS, color=GREY)
+    for ext in ("pdf", "png"):
+        fig.savefig(out.with_suffix(f".{ext}"), dpi=400)
+    plt.close(fig)
+    print(f"  wrote {out.with_suffix('.pdf')}")
 
-    # Pooled features feed the differential; the protocol's score is reported.
-    arrow(ax, 0.700, TOP, 0.601, BOT + HB, col=GREY, rad=-0.10)
-    ax.text(0.664, (TOP + BOT + HB) / 2 + 0.012, "pooled features",
-            ha="center", va="center", fontsize=ARROW_FS, color=GREY)
-    arrow(ax, 0.9065, TOP, 0.875, BOT + HB, col=GREY)
 
-    out.parent.mkdir(parents=True, exist_ok=True)
+# --------------------------------------------------------------- figure two
+def shuffle(out: Path) -> None:
+    fig, ax = plt.subplots(figsize=(3.45, 2.75))
+    ax.set_xlim(0, 1)
+    ax.set_ylim(0, 1)
+    ax.axis("off")
+
+    def patient(x, y, w, h, name, masks, lab, pal):
+        edge, face = pal
+        ax.add_patch(FancyBboxPatch(
+            (x, y), w, h, boxstyle="round,pad=0.004,rounding_size=0.012",
+            linewidth=0.8, edgecolor=edge, facecolor=face, zorder=2))
+        ax.text(x + w / 2, y + h - 0.022, name, ha="center", va="top",
+                fontsize=5.8, color=edge, fontweight="bold", zorder=3)
+        ax.text(x + w / 2, y + h - 0.082, masks, ha="center", va="top",
+                fontsize=5.6, color=INK, zorder=3)
+        ax.text(x + w / 2, y + 0.016, lab, ha="center", va="bottom",
+                fontsize=5.6, color=INK, zorder=3)
+
+    # ---- arm 1
+    ax.text(0.0, 0.985, "Arm 1  the control in current use",
+            fontsize=6.3, color=INK, fontweight="bold", va="top")
+    ax.text(0.0, 0.930, "permute masks among the frames of one patient",
+            fontsize=5.6, color=MUTED, va="top")
+
+    patient(0.000, 0.700, 0.300, 0.165, "patient $i$",
+            "$m_1\\ m_2\\ m_3$", "label $y_i$", GREY)
+    patient(0.420, 0.700, 0.300, 0.165, "patient $i$",
+            "$m_3\\ m_1\\ m_2$", "label $y_i$", GREY)
+    arrow(ax, 0.300, 0.7825, 0.420, 0.7825)
+    ax.text(0.360, 0.800, "$\\pi$", ha="center", va="bottom", fontsize=6.0)
+
+    ax.text(0.745, 0.7825, "the set of masks\nis unchanged, so\nthe pooled "
+            "feature is\nbit-for-bit equal", fontsize=5.5, color=INK,
+            va="center", ha="left")
+    ax.add_patch(FancyBboxPatch(
+        (0.000, 0.580), 1.000, 0.085,
+        boxstyle="round,pad=0.004,rounding_size=0.012", linewidth=0.8,
+        edgecolor=GREY[0], facecolor="#FFFFFF", zorder=2))
+    ax.text(0.5, 0.6225, "the label never moves  $\\Rightarrow$  "
+            "$\\Delta$AUC $= 0$, by construction",
+            ha="center", va="center", fontsize=5.9, color=INK, zorder=3)
+
+    # ---- arm 2
+    ax.text(0.0, 0.520, "Arm 2  the control that detects the leak",
+            fontsize=6.3, color=RED[0], fontweight="bold", va="top")
+    ax.text(0.0, 0.465, "give patient $i$ the masks of patient $\\sigma(i)$, "
+            "$\\sigma$ a derangement", fontsize=5.6, color=MUTED, va="top")
+
+    patient(0.000, 0.235, 0.300, 0.165, "patient $i$",
+            "$m_1\\ m_2\\ m_3$", "label $y_i$", GREY)
+    patient(0.420, 0.235, 0.300, 0.165, "patient $i$",
+            "masks of $\\sigma(i)$", "label $y_i$", RED)
+    arrow(ax, 0.300, 0.3175, 0.420, 0.3175, col=RED[0])
+    ax.text(0.360, 0.335, "$\\sigma$", ha="center", va="bottom", fontsize=6.0,
+            color=RED[0])
+
+    ax.text(0.745, 0.3175, "the contour now\nbelongs to a\nstranger, and so\n"
+            "does its label", fontsize=5.5, color=INK, va="center", ha="left")
+
+    ax.add_patch(FancyBboxPatch(
+        (0.000, 0.015), 1.000, 0.175,
+        boxstyle="round,pad=0.004,rounding_size=0.012", linewidth=0.9,
+        edgecolor=RED[0], facecolor=RED[1], zorder=2))
+    ax.text(0.5, 0.150, "aligned 0.9937   $\\rightarrow$   shuffled 0.7620 "
+            "$\\pm$ 0.0124", ha="center", va="center", fontsize=6.0,
+            color=INK, zorder=3)
+    ax.text(0.5, 0.085, "leak $=$ arm 1 $-$ arm 2 $= +0.2316$ ROC-AUC",
+            ha="center", va="center", fontsize=6.4, color=RED[0],
+            fontweight="bold", zorder=3)
+    ax.text(0.5, 0.036, "image-only is 0.7776, so what survives is $-0.0156$",
+            ha="center", va="center", fontsize=5.5, color=MUTED, zorder=3)
+
     for ext in ("pdf", "png"):
         fig.savefig(out.with_suffix(f".{ext}"), dpi=400)
     plt.close(fig)
@@ -175,10 +241,13 @@ def build(out: Path) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default="paper/figs/fig_pipeline")
+    ap.add_argument("--out", default="paper/figs")
     args = ap.parse_args()
     ieee_style()
-    build(Path(args.out))
+    d = Path(args.out)
+    d.mkdir(parents=True, exist_ok=True)
+    pipeline(d / "fig_pipeline")
+    shuffle(d / "fig_shuffle")
 
 
 if __name__ == "__main__":
