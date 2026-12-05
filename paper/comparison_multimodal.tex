@@ -1,16 +1,21 @@
-% Comparison tables for the multimodal paper (image + clinical, no mask).
+% Comparison table for the multimodal paper (image + clinical, no mask).
 %
-% Three blocks on purpose, because the obvious single table would compare
-% things that are not comparable:
+% One table, covering the only comparison that is actually like for like:
+% published results on the same benchmark and the same official split.
 %
-%   I   same benchmark, same official split -- the only place a raw AUC
-%       comparison is meaningful
-%   II  image + clinical fusion elsewhere -- compared by the GAIN OVER THE
-%       CLINICAL GRADE, not by raw AUC, because a raw AUC mostly reports how
-%       hard the cohort was
-%   III multi-imaging-modality work -- listed to be set aside, because
-%       "multimodal" there means B-mode plus elastography or CT, not imaging
-%       plus patient data
+% A second table was drafted and dropped. It would have compared
+% image-plus-clinical fusion elsewhere by the gain over the clinical grade
+% rather than by raw AUC -- a sound idea, but we found exactly one such study
+% (ThyrAI) and could not read it, so the table had two rows of which one was
+% ours and the other unverified. That is a sentence, not a float. If more
+% image-plus-clinical studies reporting a grade-only baseline turn up, the
+% table is worth rebuilding; the argument for comparing gains rather than
+% raw AUCs survives in the prose either way.
+%
+% Multi-imaging-modality work (B-mode plus elastography, or ultrasound plus
+% CT) is deliberately absent. "Multimodal" there means several kinds of
+% picture, not picture plus patient record, and listing it as a rival would
+% invite a comparison that does not hold.
 %
 % Provenance is a column, not a footnote. Every row we have not read in full
 % is marked, after an earlier draft of the companion paper was built on a
@@ -53,23 +58,10 @@ retrieval routes failed, so this row is quoted at second hand and no claim
 here rests on it. Every other row above was read in full.
 \end{table}
 
-\begin{table}[t]
-\caption{Image-plus-clinical fusion, compared by what it adds to the clinical
-grade rather than by raw AUC. A raw AUC mostly reports how hard the cohort
-was; the gain over the grade is the part attributable to the model.}
-\label{tab:gain}
-\centering
-\begin{tabular}{lccc}
-\toprule
- & Grade alone & Fused & Gain \\
-\midrule
-ThyrAI \cite{thyrai}$^{\ddagger}$ & 0.856 & 0.924 & $+0.068$ \\
-\textbf{This work}                & \textbf{0.9287} & \textbf{0.9497}
-                                  & $\mathbf{+0.021}$ \\
-\bottomrule
-\end{tabular}
-\\[2pt]
-\footnotesize $^{\ddagger}$ not read: the preprint page did not serve its text
-to us, so these two numbers come from a search summary and are reported as
-indicative only. Different cohort, and the evaluation level is unconfirmed.
-\end{table}
+% The sentence the dropped table leaves behind, for the Results prose:
+%
+%   Across cohorts a raw AUC mostly reports how hard the cohort was, so what
+%   a fusion model adds over the clinical grade is the more portable
+%   quantity. Ours adds 0.021 over a grade that already reaches 0.9287. We
+%   are aware of one comparable study, which we could not obtain in full, so
+%   we do not tabulate it.
