@@ -131,7 +131,10 @@ def report(tag, y, p, thresholds, out):
     row = {"ece": round(ece, 4), "brier": round(brier, 4),
            "ece_malignant": round(pos, 4), "ece_benign": round(neg, 4),
            "mean_predicted": round(float(p.mean()), 4),
-           "observed": round(float(y.mean()), 4), "at": {}}
+           "observed": round(float(y.mean()), 4),
+           # Stored per condition so the figure can draw the uncorrected and
+           # corrected curves from the same run rather than from two.
+           "reliability": reliability_curve(y, p, 10), "at": {}}
     print(f"\n  {tag}")
     print(f"    ECE {ece:.4f}   Brier {brier:.4f}   "
           f"mean predicted {p.mean():.4f} vs observed {y.mean():.4f}")
@@ -205,9 +208,6 @@ def main() -> None:
            res["conditions"])
     report("test, temperature + prior shift", yt,
            _sigmoid(_logit(test) / T + shift), thresholds, res["conditions"])
-
-    res["reliability_test_temp_prior"] = reliability_curve(
-        yt, _sigmoid(_logit(test) / T + shift), 10)
 
     dest = Path(args.out)
     dest.parent.mkdir(parents=True, exist_ok=True)

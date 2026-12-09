@@ -1,0 +1,730 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{algorithm}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{What Does the Ultrasound Image Add to the Clinical Record?\\
+A Mask-Free Multimodal Baseline for Thyroid Nodule Malignancy}
+
+\author{
+\IEEEauthorblockN{Kumkum}
+\IEEEauthorblockA{\textit{Computer Science \& Engineering} \\
+\textit{Graphic Era Deemed to be University}\\
+Dehradun, India \\
+Kumkumkashnyal@gmail.com}
+\and
+\IEEEauthorblockN{Manoj Diwakar}
+\IEEEauthorblockA{\textit{Computer Science \& Engineering} \\
+\textit{Graphic Era Deemed to be University}\\
+Dehradun, India \\
+dr.manojdiwakar@geu.ac.in}
+\and
+\IEEEauthorblockN{Rishabh Mehan}
+\IEEEauthorblockA{\textit{Computer Science \& Engineering} \\
+\textit{New York Institute of Technology}\\
+U.S.A. \\
+rishabhmehan@gmail.com}
+\and
+\IEEEauthorblockN{Upendra Singh}
+\IEEEauthorblockA{\textit{Computer Science \& Engineering} \\
+\textit{Graphic Era Deemed to be University}\\
+Dehradun, India \\
+aswal\_upendra.cse@geu.ac.in}
+\and
+\IEEEauthorblockN{Prabhishek Singh}
+\IEEEauthorblockA{\textit{SCET} \\
+\textit{Bennett University}\\
+Greater Noida, India \\
+prabhisheksingh88@gmail.com}
+\and
+\IEEEauthorblockN{Neeraj Kumar Pandey}
+\IEEEauthorblockA{\textit{Computer Science \& Engineering} \\
+\textit{Graphic Era Deemed to be University}\\
+Dehradun, India \\
+neerajpandey.cse@geu.ac.in}
+}
+
+\maketitle
+
+\begin{abstract}
+Multimodal models for thyroid nodule malignancy routinely report areas under the
+ROC curve above 0.95, but two quantities needed to read those numbers are usually
+absent: what the clinical record achieves on its own, and whether an expert
+segmentation mask was among the inputs. We supply both for the ThyroidXL
+benchmark. No mask enters any model here, because this cohort's shipped masks
+carry the pathology label in their outline. Every component is fitted on the 3354
+development patients and scored once on the 739 held-out patients. The clinical
+record alone --- age, sex and the recorded TI-RADS category --- reaches 0.9404
+and TI-RADS as the clinic writes it reaches 0.9287, while the image alone reaches
+0.8325. Late fusion reaches 0.9497, which is 0.0093 above the full clinical
+record (DeLong $z=2.87$, $p=0.004$). Decomposing the clinical side separates the
+claims: over demographics the image adds 0.2212 ($z=10.97$), over a record
+already containing TI-RADS it adds 0.0093, and the gap between them is the extent
+to which the radiologist has already transcribed what the network can see.
+Concatenating the modalities scores 0.9066, below the clinical record alone
+($z=6.37$ against late fusion). Under the benchmark's own prevalence shift, 26.15
+to 47.77 per cent malignant, the ranking transfers but the probability does not:
+temperature scaling is inert ($T=1.009$) because the error is a location shift,
+and the prior correction that repairs it moves a development-chosen operating
+point from 91.5 to 69.7 per cent specificity.
+\end{abstract}
+
+\begin{IEEEkeywords}
+thyroid ultrasound, multimodal fusion, clinical baseline, late fusion,
+calibration, prevalence shift, TI-RADS
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+A paper that reports 0.95 for a model reading ultrasound images and a patient
+record together has reported one number where three are needed. The reader
+cannot tell whether the imaging branch contributed anything, because the
+clinical-only score is missing; cannot tell whether the result would survive a
+cohort with a different malignancy rate, because only a ranking statistic is
+given; and, increasingly often, cannot tell whether an expert annotation was
+among the inputs at inference time.
+
+The third is the most damaging and the least visible. A companion audit of this
+cohort finds its shipped lesion masks to be not a neutral localisation aid but a
+near-complete label: a frozen ImageNet encoder shown nothing but the mask
+silhouette on a black canvas scores 0.9957, against 0.7776 for the same encoder
+shown the frames, and the ratio of contour area to convex-hull area reaches
+0.9864 on its own, above the radiologist's TI-RADS grade at 0.9287. That
+correlation falls to 0.5808 on a cohort annotated by a different team, which
+identifies it as a property of the drawing rather than of the disease. A model
+that consumes such a mask at inference is scoring partly on the annotation.
+
+This paper asks the question that survives that finding. With the mask excluded
+from every input, what does the ultrasound image add to what the clinic already
+knows about the patient? The question is worth asking carefully because the
+clinical record in this domain is unusually strong. TI-RADS \cite{tirads} is an
+ordinal risk category assigned by a radiologist from the same images a network
+would consume, so a record containing TI-RADS is not an independent modality but
+a human reading of the modality being fused with it. The resulting circularity
+is rarely acknowledged and it changes the interpretation of every fusion result
+in the field.
+
+We report four things. The clinical-only baseline, which reaches 0.9404 on the
+held-out split and which we have not found published for this benchmark. A
+mask-free fusion model under the benchmark's official protocol, reaching 0.9497.
+A decomposition that makes that small gain interpretable: splitting the clinical
+fields into those independent of the pixels and the one derived from them, the
+image adds 0.2212 over the first and 0.0093 over both together. And two negative
+results --- concatenation scores 0.9066, worse than ignoring the images, and
+under the prevalence shift the benchmark itself contains, a model whose ranking
+transfers produces probabilities that do not.
+
+\section{Related Work}
+
+\subsection{Multimodal fusion for thyroid nodules}
+
+Machine learning is by now routine across clinical decision support, from
+latency-sensitive triage pipelines \cite{indiacom} to the security of the
+connected devices such systems run on \cite{icsccc}. What distinguishes the
+thyroid setting is the strength of the record a model is asked to improve on.
+
+The word multimodal carries two meanings here, rarely distinguished. In most
+papers it means several imaging channels --- B-mode with elastography, or
+ultrasound with computed tomography. In the rest it means an image together with
+the patient's record. Only the second is a comparison this paper can enter, so we
+exclude the first from our tables rather than invite one that does not hold.
+
+Within the second group the recurring gap is the missing unimodal baseline on
+the clinical side: image-only ablations are standard, clinical-only ablations are
+not, and without one a fusion score cannot be attributed. Where the clinical
+branch is described in enough detail to tell, it almost always includes a
+radiologist-assigned risk category.
+
+\subsection{Annotation-derived leakage}
+
+That expert annotations can carry label information is established outside
+thyroid imaging. Sourget \emph{et al.} \cite{maskoftruth} show that models trained
+on unexpected regions of medical images retain diagnostic performance, and
+Nataraj \emph{et al.} \cite{extent} show that the extent of an annotation-derived
+prompt leaks the finding it was meant only to localise. The erasure literature
+\cite{roar, road} supplies the usual control design, with the caveat that
+painting a region flat leaves its silhouette behind. We adopt the simplest
+response available: the mask is not an input, in any arm, at any stage.
+
+\subsection{Fusion schemes and calibration under prevalence shift}
+
+Early fusion by concatenation and late fusion by stacking are both standard, and
+the choice is usually presented as a matter of taste. It is not, when the
+modalities differ in dimension by two orders of magnitude: the regularisation
+that suits one branch cannot suit both. Stacking \cite{wolpert} avoids this by
+reducing each branch to one score first, provided the meta-model sees only
+out-of-fold predictions.
+
+Calibration fails separately and is treated separately. Temperature scaling
+\cite{guo} rescales the logit by one parameter, preserving the ranking exactly,
+and therefore cannot correct an error whose source is a change in base rate; the
+correction for that is the prior-shift adjustment \cite{saerens}, which adds a
+constant to the logit. Only the second uses the deployment cohort's prevalence,
+so the two are reported apart rather than merged.
+
+\section{Materials and Methods}
+
+\subsection{Cohort and splits}
+
+ThyroidXL \cite{thyroidxl} supplies 11\,635 B-mode frames from 4093 patients
+with pathology-confirmed labels, divided by its authors into a development split
+and a held-out split at the patient level. We use that division unchanged.
+Table~\ref{tab:cohorts} describes both splits.
+
+Age and sex are closely matched across the splits; TI-RADS and the malignancy
+rate are not. The two splits differ in malignancy rate by a factor of 1.83,
+26.15 against 47.77 per cent. This is a property of the published benchmark, not
+a sampling choice of ours, and it is the reason Section~\ref{sec:calib} exists as
+a separate experiment: it makes the split a natural test of whether a
+probability fitted on one base rate is usable at another. TI-RADS and sex are
+recorded for every patient in both splits; age is missing for 33 development and
+6 held-out patients, and is imputed with the development median.
+
+\subsection{What enters a model, and what does not}
+
+Three groups of fields are available and the distinction between them organises
+the whole study.
+
+\emph{Image:} the unmodified B-mode frame, with no annotation-derived crop, no
+mask channel and no mask-conditioned attention. \emph{Exogenous clinical:} age
+and sex, which exist independently of the pixels, so a gain from adding the image
+to them measures what imaging contributes. \emph{Endogenous clinical:} the
+recorded TI-RADS category, assigned by a radiologist from the same images, so a
+gain over a record containing it measures what the network sees \emph{beyond}
+what the radiologist already extracted --- a different and much harder question.
+
+Excluded by construction: the lesion mask, for the reason given in Section~I,
+and cytology, histopathology and the conclusion field, each of which restates the
+outcome and none of which exists at the moment of decision.
+
+Models are named by their clinical content: M1 for age and sex, M0 for TI-RADS
+alone, M2 for all three fields.
+
+\subsection{Image branch}
+
+The imaging branch is deliberately plain. We use a torchvision
+\texttt{efficientnet\_b0} \cite{effnet} with ImageNet weights \cite{imagenet},
+its classifier replaced by the identity, producing a 1280-dimensional embedding
+of each frame resized to $256{\times}256$. The backbone is frozen; nothing is
+fine-tuned. A patient's frames are averaged into a single patient-level vector,
+and a logistic regression with $C=0.1$ is fitted on top.
+
+This is a weaker image model than a fine-tuned domain-specific one, chosen
+because a backbone never trained on thyroid data has no opportunity to learn a
+cohort shortcut, and because it keeps the branch comparable to the audit this
+paper builds on. The image-only figures below are a floor, not a ceiling.
+
+\subsection{Clinical branch}
+
+Age enters as a $z$-score and its square, since risk is not monotone in age; sex
+as one indicator; TI-RADS in thermometer encoding, one indicator per threshold
+$k$ for $k=2\ldots5$, which keeps the ordering of the scale without forcing risk
+to be linear in the category number. A patient's category is the maximum across
+their frames: management follows the most suspicious nodule, and an average would
+encode how many images were taken, which tracks workup intensity and so the
+outcome.
+
+Every statistic in this transform --- the age mean and standard deviation, the
+medians used for missing values --- is computed on the development split alone and
+applied unchanged to the held-out split.
+
+We also report TI-RADS as the clinic writes it --- the ordinal category used
+directly as a score, nothing fitted --- since that is what a reader of the report
+already has, and so the honest comparator for a decision-support claim.
+
+\subsection{Fusion}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figs/fig_fusion.pdf}
+\caption{The two fusion schemes, with the mask excluded from both. Module 1 is
+the image branch: a frozen ImageNet encoder, frame embeddings averaged per
+patient. Module 2 is the clinical branch, built only from fields available at the
+moment of decision. Module 3 contrasts the schemes. Early fusion concatenates
+1280 image dimensions with eight clinical dimensions and fits one penalised
+regression, so a single $C$ must serve both blocks; late fusion reduces each
+branch to one score and combines the two logits, so each branch keeps its own
+regularisation. The meta-model is fitted on development out-of-fold scores
+only. Measured scores are shown at the point each is produced.}
+\label{fig:fusion}
+\end{figure*}
+
+Both schemes are drawn in Fig.~\ref{fig:fusion} and reported for all three
+clinical configurations.
+
+\emph{Early fusion} standardises each block, concatenates them, and fits one
+logistic regression on the 1288-dimensional result. This is the default in the
+applied literature and the arm we expect to fail, for the reason
+Section~\ref{sec:early} gives.
+
+\emph{Late fusion} fits each branch separately and fits a two-input logistic
+meta-model on the two logits. What makes this valid is that the meta-model is
+never fitted on a prediction a base model made about a patient it was trained
+on; Algorithm~\ref{alg:stack} states the protocol that enforces it.
+
+\begin{algorithm}[t]
+\caption{Late fusion under the held-out protocol}
+\label{alg:stack}
+\begin{algorithmic}[1]
+\STATE \textbf{given} development $(X^{\mathrm{img}}_d, X^{\mathrm{clin}}_d, y_d)$,
+       held-out $(X^{\mathrm{img}}_t, X^{\mathrm{clin}}_t)$
+\STATE \textbf{given} penalties $C_{\mathrm{img}}=0.1$, $C_{\mathrm{clin}}=1$
+\STATE split development into $K=5$ stratified folds, one patient per group
+\FOR{$k = 1$ to $K$}
+  \STATE fit each branch on the folds other than $k$
+  \STATE $s^{\mathrm{img}}_{(k)}, s^{\mathrm{clin}}_{(k)} \leftarrow$ scores on fold $k$
+\ENDFOR
+\STATE \COMMENT{every development score above is out-of-fold}
+\STATE fit meta-model $g$ on $\big(\mathrm{logit}\,s^{\mathrm{img}},
+       \mathrm{logit}\,s^{\mathrm{clin}}\big) \rightarrow y_d$
+\STATE refit both branches on all of development
+\STATE score the held-out patients once; report
+       $g\big(\mathrm{logit}\,s^{\mathrm{img}}_t,
+       \mathrm{logit}\,s^{\mathrm{clin}}_t\big)$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Protocol}
+
+Nothing is chosen by looking at the held-out split. The two penalties were fixed
+before the held-out split was scored; the fusion weights come from development
+out-of-fold scores; the calibration map is fitted on development; all three
+operating thresholds are chosen on development. The held-out split is scored
+exactly once per arm.
+
+\subsection{Calibration under prevalence shift}
+\label{sec:calib}
+
+Three conditions are reported, in increasing order of what they assume.
+\emph{Raw} applies the development-fitted probability unchanged.
+\emph{Temperature} divides the logit by one scalar $T$ chosen on development
+out-of-fold scores by maximum likelihood, a monotone transform that leaves every
+AUC here unchanged. \emph{Temperature with prior shift} then adds
+$\log\!\frac{\pi_t}{1-\pi_t} - \log\!\frac{\pi_d}{1-\pi_d}$, where $\pi_d$ and
+$\pi_t$ are the two malignancy rates.
+
+Only the third uses information about the held-out cohort; whether that is
+admissible depends on the deployment, since a clinic usually knows its own base
+rate. Calibration is reported as expected calibration error over 15 equal-width
+bins and as the Brier score, at three development-chosen thresholds: 0.5, the
+Youden point, and the lowest reaching 90 per cent sensitivity.
+
+\subsection{Statistics}
+
+Paired comparisons on the same patients use the DeLong test \cite{delong}.
+Confidence intervals are percentile intervals from 2000 patient-level bootstrap
+resamples. Cross-validated arms use \texttt{StratifiedGroupKFold} with $K=5$ and
+a fixed seed, with one patient per group so that no patient's frames straddle a
+fold boundary. As a harness check, the fused score is evaluated against
+permuted labels, giving 0.4927.
+
+\section{Results}
+
+\subsection{What each modality achieves alone}
+
+\begin{table}[t]
+\caption{Cohort description, measured on the two published splits. For the
+TI-RADS rows the parenthesised figure is the malignancy rate \emph{within} that
+category. Those rates are not stable across the splits, which
+Section~\ref{sec:calib} returns to.}
+\label{tab:cohorts}
+\centering
+\begin{tabular}{lrr}
+\toprule
+ & Development & Held-out \\
+\midrule
+Patients                  & 3354 & 739 \\
+Frames                    & 9541 & 2094 \\
+Frames per patient, median & 3 \footnotesize[2, 4] & 3 \footnotesize[2, 4] \\
+Age, median \footnotesize[IQR] & 48 \footnotesize[38, 58]
+                               & 48 \footnotesize[37, 58] \\
+Female                    & 89.4\% & 88.4\% \\
+Malignant                 & 877 (26.15\%) & 353 (47.77\%) \\
+\midrule
+TI-RADS 1                 & 24 (4.2\%)    & 0 (---) \\
+TI-RADS 2                 & 328 (0.3\%)   & 45 (2.2\%) \\
+TI-RADS 3                 & 1090 (1.1\%)  & 182 (1.6\%) \\
+TI-RADS 4                 & 1024 (16.0\%) & 215 (32.1\%) \\
+TI-RADS 5                 & 888 (78.7\%)  & 297 (94.3\%) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\caption{Patient-level ROC-AUC with no mask in any input. The held-out column
+is the protocol a deployed model is judged by: fitted on development, scored
+once. The cross-validated column instead fits and scores within the held-out
+split, which is what an audit with no training data can compute; the gap between
+the columns says how much each branch gains from the larger training set.
+Intervals are 2000-sample bootstrap percentiles.}
+\label{tab:auc}
+\centering
+\begin{tabular}{lcc}
+\toprule
+ & Held-out & Cross-val. \\
+Model & (dev $\rightarrow$ test) & (within test) \\
+\midrule
+\multicolumn{3}{l}{\emph{single modality}} \\
+Age, sex (M1)             & 0.6185 & 0.6107 \\
+Image only                & 0.8325 \footnotesize[0.8024, 0.8604] & 0.7776 \\
+TI-RADS as recorded       & 0.9287 \footnotesize[0.9114, 0.9447] & 0.9287 \\
+TI-RADS, fitted (M0)      & 0.9287 & 0.9148 \\
+Full clinical (M2)        & 0.9404 \footnotesize[0.9237, 0.9550] & 0.9332 \\
+\midrule
+\multicolumn{3}{l}{\emph{early fusion, concatenation}} \\
+Image $+$ M1              & 0.8396 & 0.7877 \\
+Image $+$ M0              & 0.9042 & 0.8824 \\
+Image $+$ M2              & 0.9066 & 0.8860 \\
+\midrule
+\multicolumn{3}{l}{\emph{late fusion, stacked}} \\
+Image $+$ M1              & 0.8397 & 0.7899 \\
+Image $+$ M0              & 0.9477 & 0.9355 \\
+\textbf{Image $+$ M2}     & \textbf{0.9497} \footnotesize[0.9350, 0.9629]
+                          & \textbf{0.9403} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:auc} gives the whole result set, and three rows set the scene.
+The image alone reaches 0.8325. Demographics alone reach 0.6185 --- above chance,
+so age and sex do carry risk information, but not useful alone. The clinical
+record alone reaches 0.9404, with TI-RADS as recorded at 0.9287 contributing
+nearly all of it.
+
+That third number reframes the comparison. A multimodal model on this benchmark
+starts from 0.9404 and has 0.0596 of headroom, so a reported fusion score of 0.95
+is not evidence of a strong imaging contribution; it is consistent with an
+imaging branch that contributes almost nothing. Reporting the clinical-only arm
+is what makes a fusion number interpretable at all.
+
+\subsection{What fusion adds, and over what}
+
+Late fusion of image and full clinical record reaches 0.9497
+[0.9350, 0.9629], against 0.9404 [0.9237, 0.9550] for the clinical record alone.
+The difference is 0.0093, and because the two scores are computed on the same 739
+patients the paired test is the appropriate one: DeLong gives $z=2.87$,
+$p=0.004$. Against TI-RADS as the clinic writes it the gain is 0.0210,
+$z=5.25$, $p=1.6{\times}10^{-7}$.
+
+The imaging branch does add something, detectable rather than noise. Its size is
+the finding.
+
+Added to age and sex, the image moves the score from 0.6185 to 0.8397, a gain of
+0.2212 at $z=10.97$. Added to a record that already contains TI-RADS, the same
+image branch moves 0.9404 to 0.9497, a gain of 0.0093. The two numbers differ by
+a factor of twenty-four, and the difference is not a property of the imaging
+branch, which is identical in both arms. It is a property of what it is being
+added to.
+
+The explanation is the circularity identified in Section~I: TI-RADS is a
+radiologist's reading of the same pixels, so a record containing it already
+contains most of what a model can extract from the image. The summary has two
+halves. The ultrasound image is highly informative about malignancy; where a
+TI-RADS grade is already recorded, automating that reading adds 0.0093.
+
+The fitted fusion weights say the same thing more directly. With age and sex as
+the clinical branch, the meta-model gives the image a coefficient of 0.289 against
+0.877 for the clinical score; once TI-RADS is present the image coefficient falls
+to 0.139 against 0.918. The model is not being told to downweight the image; it
+discovers on development data that most of the image's contribution is already
+represented.
+
+\subsection{Concatenation is worse than ignoring the images}
+\label{sec:early}
+
+Early fusion of image and full clinical record reaches 0.9066. The clinical
+record alone reaches 0.9404. Concatenating the two modalities therefore produces
+a model worse than the one that never sees an image, by 0.0338, and worse than
+late fusion on the same inputs by 0.0431 ($z=6.37$,
+$p=1.9{\times}10^{-10}$). The ordering holds in both protocols and for all three
+clinical configurations.
+
+The mechanism is the shared penalty. One $C$ governs 1288 coefficients, 1280 of
+which belong to a weakly informative block and eight to a strongly informative
+one. A penalty light enough to let the clinical coefficients grow lets 1280 image
+coefficients overfit; a penalty heavy enough to control them crushes the clinical
+block. Late fusion sidesteps the problem by never putting the two blocks in the
+same regression: each branch is penalised on its own terms and only the two
+resulting scalars are combined.
+
+The failure is quiet, which is why it is worth stating: concatenation is the
+default construction in applied multimodal work, an early-fusion model at 0.9066
+looks respectable, and it is visible as a failure only next to the clinical-only
+baseline most such papers omit.
+
+\subsection{The ranking transfers; the probability does not}
+
+\begin{table}[t]
+\caption{Calibration on the held-out split under the benchmark's own prevalence
+shift. All three thresholds are chosen on development and applied unchanged.
+Temperature leaves the ranking, and therefore every AUC in this paper,
+untouched.}
+\label{tab:calib}
+\centering
+\begin{tabular}{lccc}
+\toprule
+ & Raw & Temp. & Temp. $+$ prior \\
+\midrule
+ECE (15 bins)        & 0.1030 & 0.1031 & \textbf{0.0311} \\
+Brier                & 0.1011 & 0.1011 & \textbf{0.0848} \\
+Mean predicted       & 0.3747 & 0.3746 & 0.4699 \\
+Observed             & 0.4777 & 0.4777 & 0.4777 \\
+\midrule
+\multicolumn{4}{l}{\emph{sensitivity / specificity at development thresholds}} \\
+At $0.5$             & .793 / .956 & .793 / .956 & .827 / .935 \\
+At Youden, $0.234$   & .847 / .915 & .847 / .909 & .975 / .697 \\
+At sens.\ $\geq$ .90, $0.173$
+                     & .898 / .837 & .907 / .837 & .983 / .609 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/fig_calibration.pdf}
+\caption{(a) Reliability on the held-out split. The development-fitted curve
+lies above the diagonal across the whole range: the model assigns probabilities
+that under-state malignancy on a cohort that has more of it. Marker area is
+proportional to the square root of the bin count. The temperature-scaled curve
+is omitted because at $T=1.009$ it is indistinguishable from the uncorrected
+one, which is the point being made about it. (b) The same three
+development-chosen thresholds before and after the prior correction. Each arrow
+is one threshold that did not change while its operating point moved down the
+ROC curve.}
+\label{fig:calibration}
+\end{figure}
+
+The development split is 26.15 per cent malignant and the held-out split is
+47.77 per cent, a factor of 1.83. Table~\ref{tab:calib} and
+Fig.~\ref{fig:calibration} report what this costs.
+
+It is worth being precise about where the shift comes from, because it bears on
+whether the prior correction is licensed. Only about half of it is a change of
+case mix. Applying the development split's within-grade malignancy rates to the
+held-out split's TI-RADS distribution gives an expected prevalence of 36.6 per
+cent; the rise from there to 47.77 comes from risk increasing \emph{within}
+grades, most sharply at TI-RADS 4, where the malignancy rate doubles from 16.0 to
+32.1 per cent (Table~\ref{tab:cohorts}). The label-shift assumption that
+justifies a prior correction --- that the class-conditional distributions are
+unchanged and only the mixing proportions move --- is therefore not strictly
+satisfied here. That the correction nevertheless recovers aggregate calibration is
+a result about this pair of splits, not a guarantee, and it is a further reason to
+report the uncorrected condition alongside it.
+
+On development the fused model is well calibrated out-of-fold, at an expected
+calibration error of 0.0092. Applied unchanged to the held-out split that becomes
+0.1030, in exactly the direction the prevalence shift predicts: mean predicted
+probability 0.3747 against an observed rate of 0.4777.
+
+Temperature scaling cannot repair this, for a structural reason rather than an
+empirical one. The fitted temperature is $T=1.009$ and the calibration error
+moves from 0.1030 to 0.1031. A temperature is a \emph{scale} parameter on the
+logit; the error here is a \emph{location} shift, and fitting the wrong parameter
+cannot fix it however well it is fitted. We report this because temperature
+scaling is often applied as a generic calibration step, and under a cohort shift
+it reports success while changing nothing that matters.
+
+The prior-shift correction adds $+0.949$ to the logit and does repair the
+aggregate numbers: expected calibration error falls to 0.0311 and the Brier score
+from 0.1011 to 0.0848. But the threshold rows show what the repair costs. The
+Youden threshold chosen on development, 0.234, gives 84.7 per cent sensitivity at
+91.5 per cent specificity on the raw scores; after the prior shift the same
+threshold gives 97.5 per cent sensitivity at 69.7 per cent specificity. The
+threshold did not move and the ranking did not change, but the operating point
+slid a long way down the ROC curve, trading 21.8 points of specificity for 12.8
+points of sensitivity. Which of the two is preferable is a clinical question, not
+a statistical one; the point for a paper is that a threshold reported with a
+calibrated model is not transportable to a cohort with a different base rate even
+when the model's ranking is.
+
+One near miss is worth recording. The threshold chosen on development for 90 per
+cent sensitivity delivered 89.8 per cent on the held-out split --- met, but to
+within 0.2 points by a procedure with no mechanism for guaranteeing it.
+
+\subsection{Placing the result against published work}
+
+\begin{table}[t]
+\caption{Published results on the ThyroidXL held-out split (739 patients). The
+benchmark's own baselines report no ROC-AUC, so they are entered on F1;
+everything else is entered on patient-level ROC-AUC. The mask column is the one
+that makes the table readable.}
+\label{tab:same-split}
+\centering
+\begin{tabular}{llccc}
+\toprule
+Method & Inputs & Mask & F1 & ROC-AUC \\
+\midrule
+\multicolumn{5}{l}{\emph{benchmark baselines, frames pooled by weighted vote}} \\
+VGG-13 BN \cite{thyroidxl}          & image & no & 0.824 & --- \\
+EfficientNet-B7 \cite{thyroidxl}    & image & no & 0.820 & --- \\
+\emph{(five further baselines, F1 0.796--0.812)} & image & no & & \\
+\midrule
+\multicolumn{5}{l}{\emph{patient level}} \\
+Seg-first radiomics \cite{dictionary} & image & predicted & --- & 0.8741 \\
+Best image-only \cite{dictionary}     & image & no        & --- & 0.9498 \\
+Oracle radiomics \cite{dictionary}    & image & truth     & --- & 0.9890 \\
+TU1.0 \cite{dictionary}               & image & truth     & --- & 0.9921 \\
+RCAF \cite{rcaf}$^{\ddagger}$         & image & truth     & 0.956 & 0.993 \\
+\midrule
+\multicolumn{5}{l}{\emph{this work, no mask in any input}} \\
+Frozen probe, image only            & image          & no & --- & 0.8325 \\
+TI-RADS as recorded                 & clinical       & no & --- & 0.9287 \\
+Clinical (age, sex, TI-RADS)        & clinical       & no & --- & 0.9404 \\
+\textbf{Late fusion}                & \textbf{image $+$ clinical} & \textbf{no}
+                                    & --- & \textbf{0.9497} \\
+\bottomrule
+\end{tabular}
+\\[2pt]
+\footnotesize $^{\ddagger}$ not read: the article is paywalled and three
+retrieval routes failed, so this row is quoted at second hand and no claim here
+rests on it. Every other row above was read in full.
+\end{table}
+
+Table~\ref{tab:same-split} collects what is comparable, restricted to the same
+benchmark and official split because across cohorts an AUC mostly reports how
+hard the cohort was.
+
+Read down the mask column first. The highest scores all consume ground-truth
+masks at inference. Given that a mask silhouette alone scores 0.9957 on this
+cohort through a frozen generic encoder, those rows are not errors but they
+measure a system that includes an expert annotation, which is not available at
+the moment a patient is triaged.
+
+Among the mask-free rows our fused model at 0.9497 is indistinguishable from the
+best reported image-only result, 0.9498 \cite{dictionary}, reached with a
+stronger image model; we claim no improvement over it. What our row adds is the
+two lines above it. No prior entry states what the clinical record alone achieves
+on this split, and at 0.9404 it accounts for nearly all of both.
+
+Across cohorts the gain over the clinical grade is more portable than a raw AUC.
+Ours adds 0.0210 over a grade already at 0.9287. We know of one study reporting
+image-plus-record fusion against a grade-only baseline on another cohort and
+could not obtain it in full, so we do not tabulate it.
+
+\section{Discussion}
+
+The result of this paper is a subtraction: a correctly built multimodal model
+reaches 0.9497, and 0.9404 of that is available without looking at an image.
+
+This is not evidence that imaging models are unhelpful, and the decomposition
+points the other way --- the image is worth 0.2212 of AUC over demographics. What
+the small gain over the full record shows is that a trained radiologist has
+already transferred most of that information into the chart as a TI-RADS
+category. The consequence is awkward. Where the grade exists, automating the
+reading adds little; but the settings where such a system would matter most are
+those without an experienced reader, which are exactly the settings where no
+grade would be recorded. The relevant number there is the 0.8397 of image plus
+demographics, well below what the same system achieves where a grade exists.
+Evaluating these models against a record that contains the grade, as the
+literature does, measures them in the setting where they are least needed.
+
+Three limitations bound this. A fine-tuned domain encoder would score higher
+than our frozen one on the image-only arm, so those figures are a floor --- but
+whatever it scores must still be compared against 0.9404, and paired. The
+clinical record here is three fields, with nodule size, family history, thyroid
+function and prior aspiration all relevant and all absent; a richer record would
+raise the clinical baseline and narrow the fusion gain rather than widen it. And
+one prevalence shift cannot establish that the pattern is characteristic.
+
+\section{Conclusion}
+
+With expert masks excluded from every input, a stacked multimodal model on the
+ThyroidXL held-out split reaches 0.9497 against 0.9404 for the clinical record
+alone, so the imaging branch contributes 0.0093 ($z=2.87$) --- against 0.2212
+added to demographics alone, the gap measuring how much of the image a
+radiologist has already transcribed. Concatenation yields 0.9066, worse than
+discarding the images. Under a 1.83-fold prevalence shift the ranking transfers
+unchanged while the probability does not, and the prior correction that repairs
+it moves a development-chosen threshold from 91.5 to 69.7 per cent specificity.
+
+Three reporting practices follow, none of which costs anything. State the
+clinical-only baseline, so a fusion number can be attributed. State whether an
+annotation was an input at inference. And separate the clinical fields a model
+beats into those independent of the image and those read off it: a gain over the
+first measures what imaging adds, a gain over the second what automation adds to
+a reading already performed.
+
+\begin{thebibliography}{00}
+
+\bibitem{thyroidxl} V. H. Duong \emph{et al.}, ``ThyroidXL: advancing thyroid
+nodule diagnosis with an expert-labeled, pathology-validated dataset,'' in
+\emph{Medical Image Computing and Computer Assisted Intervention -- MICCAI 2025
+Workshops}, Springer, 2025.
+
+\bibitem{tirads} F. N. Tessler \emph{et al.}, ``ACR Thyroid Imaging, Reporting
+and Data System (TI-RADS): white paper of the ACR TI-RADS committee,''
+\emph{Journal of the American College of Radiology}, vol. 14, no. 5, pp.
+587--595, 2017.
+
+\bibitem{dictionary} G. Zhang, W. Luo, and L. Cao, ``Learning to measure and
+diagnose: a clinical-dictionary radiomic bottleneck model for thyroid nodule
+classification,'' arXiv:2610.29738, 2026.
+
+\bibitem{rcaf} M. Sherif, E. K. Elsayed, and M. A. Deif, ``RCAF for
+patient-level thyroid ultrasound malignancy prediction under leakage-free
+evaluation and calibration,'' \emph{Sci. Rep.}, vol. 16, art. 22408, 2026.
+
+\bibitem{maskoftruth} T. Sourget, M. Hestbek-M\o ller, A. Jim\'enez-S\'anchez,
+J. J. Xu, and V. Cheplygina, ``Mask of truth: model sensitivity to unexpected
+regions of medical images,'' \emph{J. Imaging Inform. Med.}, 2025.
+
+\bibitem{extent} N. Nataraj, A. Das, C. K. Mohan, and K. Kawashima,
+``Counterfactual analysis of extent leakage from annotation-derived prompts in
+vision-language medical image segmentation,'' arXiv:2611.13970, 2026.
+
+\bibitem{roar} S. Hooker, D. Erhan, P.-J. Kindermans, and B. Kim, ``A benchmark
+for interpretability methods in deep neural networks,'' in \emph{Advances in
+Neural Information Processing Systems (NeurIPS)}, 2019.
+
+\bibitem{road} Y. Rong, T. Leemann, V. Borisov, G. Kasneci, and E. Kasneci,
+``A consistent and efficient evaluation strategy for attribution methods,'' in
+\emph{Proc. Int. Conf. Mach. Learn. (ICML)}, 2022.
+
+\bibitem{wolpert} D. H. Wolpert, ``Stacked generalization,'' \emph{Neural
+Networks}, vol. 5, no. 2, pp. 241--259, 1992.
+
+\bibitem{guo} C. Guo, G. Pleiss, Y. Sun, and K. Q. Weinberger, ``On calibration
+of modern neural networks,'' in \emph{Proc. Int. Conf. Mach. Learn. (ICML)},
+2017, pp. 1321--1330.
+
+\bibitem{saerens} M. Saerens, P. Latinne, and C. Decaestecker, ``Adjusting the
+outputs of a classifier to new a priori probabilities: a simple procedure,''
+\emph{Neural Computation}, vol. 14, no. 1, pp. 21--41, 2002.
+
+\bibitem{delong} E. R. DeLong, D. M. DeLong, and D. L. Clarke-Pearson,
+``Comparing the areas under two or more correlated receiver operating
+characteristic curves: a nonparametric approach,'' \emph{Biometrics}, vol. 44,
+no. 3, pp. 837--845, 1988.
+
+\bibitem{effnet} M. Tan and Q. V. Le, ``EfficientNet: rethinking model scaling
+for convolutional neural networks,'' in \emph{Proc. Int. Conf. Mach. Learn.
+(ICML)}, 2019, pp. 6105--6114.
+
+\bibitem{imagenet} J. Deng, W. Dong, R. Socher, L.-J. Li, K. Li, and L. Fei-Fei,
+``ImageNet: a large-scale hierarchical image database,'' in \emph{Proc. IEEE
+Conf. Computer Vision and Pattern Recognition (CVPR)}, 2009, pp. 248--255.
+
+\bibitem{indiacom} Prerna, P. Singh and D. P. Singh, ``A Delay Sensitive
+Framework for Effective Healthcare using Machine Learning,'' 2023 10th
+International Conference on Computing for Sustainable Global Development
+(INDIACom), New Delhi, India, 2023, pp. 541--545.
+
+\bibitem{icsccc} D. Singh, S. Mittal, M. Wazid, S. Thapliyal, A. Kumar, and
+D. P. Singh, ``AI-Envisioned Cyber Threat Detection Scheme for Secure Internet
+of Medical Things-Enabled Smart Healthcare System,'' in \emph{2026 Fourth
+International Conference on Secure Cyber Computing and Communications
+(ICSCCC)}, 2026, pp. 124--128.
+
+\end{thebibliography}
+
+\end{document}
