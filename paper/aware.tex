@@ -1,0 +1,648 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{algorithm}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{AWARE: Availability-Weighted Aggregation of Radiological Evidence\\
+for Calibrated Thyroid Malignancy Prediction}
+
+\author{
+\IEEEauthorblockN{Kumkum}
+\IEEEauthorblockA{\textit{Computer Science \& Engineering} \\
+\textit{Graphic Era Deemed to be University}\\
+Dehradun, India \\
+Kumkumkashnyal@gmail.com}
+\and
+\IEEEauthorblockN{Manoj Diwakar}
+\IEEEauthorblockA{\textit{Computer Science \& Engineering} \\
+\textit{Graphic Era Deemed to be University}\\
+Dehradun, India \\
+dr.manojdiwakar@geu.ac.in}
+\and
+\IEEEauthorblockN{Rishabh Mehan}
+\IEEEauthorblockA{\textit{Computer Science \& Engineering} \\
+\textit{New York Institute of Technology}\\
+U.S.A. \\
+rishabhmehan@gmail.com}
+\and
+\IEEEauthorblockN{Upendra Singh}
+\IEEEauthorblockA{\textit{Computer Science \& Engineering} \\
+\textit{Graphic Era Deemed to be University}\\
+Dehradun, India \\
+aswal\_upendra.cse@geu.ac.in}
+\and
+\IEEEauthorblockN{Prabhishek Singh}
+\IEEEauthorblockA{\textit{SCET} \\
+\textit{Bennett University}\\
+Greater Noida, India \\
+prabhisheksingh88@gmail.com}
+\and
+\IEEEauthorblockN{Neeraj Kumar Pandey}
+\IEEEauthorblockA{\textit{Computer Science \& Engineering} \\
+\textit{Graphic Era Deemed to be University}\\
+Dehradun, India \\
+neerajpandey.cse@geu.ac.in}
+}
+
+\maketitle
+
+\begin{abstract}
+A clinical field that a radiologist reads off the same pixels the model sees is
+not a stable input. TI-RADS is recorded for every patient in a benchmark and
+for a variable fraction of patients in a clinic, and a model fitted with it must
+still return a probability when it is gone. We measure what its absence costs on
+the ThyroidXL benchmark by hiding the recorded category for a growing random
+fraction of the 739 held-out patients, twenty draws per level, with every
+component fitted once on the 3354 development patients. Two quantities fail
+differently. Ranking degrades for every method and most of that degradation is
+unavoidable: the clinical record alone falls from 0.9404 to 0.6165 as the grade
+is withdrawn, and the best fusion falls from 0.9498 to 0.8385, which is the
+image branch's own level. Calibration degrades avoidably: late fusion over an
+imputed grade reaches an expected calibration error of 0.2983 when no grade is
+available, while the same fusion told whether the grade it received was observed
+or imputed reaches 0.1755 --- a reduction of 0.1228 for an AUC difference of
+0.0066. We call the second AWARE, for availability-weighted aggregation of
+radiological evidence. Its head receives the grade's logit, an observation
+indicator and their interaction, and learns a discount nobody specified: the
+grade carries weight 0.916 when observed and 0.243 when imputed. Two negative
+results bound the claim. Concatenating image features with clinical columns
+falls to 0.8134 with no grades, below the image alone at 0.8325, so an
+uninformative clinical block damages the signal it was added to; and giving
+concatenation the same indicator makes its calibration worse, 0.2695 to 0.3229.
+The image branch is a frozen ImageNet EfficientNet-B0 throughout, a deliberate
+floor, so that the grade is the only thing varying along the curve.
+\end{abstract}
+
+\begin{IEEEkeywords}
+thyroid ultrasound, multimodal fusion, missing clinical data, calibration,
+expected calibration error, TI-RADS, late fusion
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+Multimodal models for thyroid nodule malignancy are fitted on cohorts where the
+clinical record is complete and deployed where it is not. The field most
+responsible for their accuracy is also the field most likely to be absent: the
+TI-RADS category \cite{tirads}, which a radiologist assigns by looking at the
+same ultrasound the model is given. Where a clinic has no radiologist report
+attached to the study, has a report in free text, or has a report written under
+a different lexicon, the field is simply not there.
+
+The usual responses are to impute it or to drop the patient. Published thyroid
+work takes the second route: a recent study adding clinical risk factors to a
+C-TIRADS reading excluded cases with incomplete clinical data outright
+\cite{ctirads}. That is defensible in a retrospective analysis and unavailable
+at deployment, where the patient in front of the machine cannot be excluded.
+Imputation is therefore what a deployed system does, and it does it silently.
+Our question is what that silence costs, and whether the cost is necessary.
+
+The answer separates into two parts that are usually reported as one. A model
+whose inputs have been degraded can lose the ability to order patients by risk,
+and it can lose the ability to state a risk. The first loss is a property of the
+information that was removed and nothing can recover it. The second is a
+property of how the model was told about the removal, and we find it is largely
+avoidable. Reporting only the area under the ROC curve hides this, because AUC
+is invariant to any monotone transformation of the scores and therefore cannot
+see a probability that has drifted.
+
+This paper makes that separation measurable and then closes the avoidable half.
+Our contributions are:
+
+\begin{itemize}
+\item \textbf{An availability protocol.} Rather than report performance with and
+without a field, we hide the recorded TI-RADS category for a growing random
+fraction of held-out patients --- 100, 75, 50, 25 and 0 per cent available,
+twenty paired draws per level --- and read AUC, expected calibration error and
+Brier score along the resulting curve. Everything is fitted once, on the
+development split, so the curve isolates the field's absence at scoring time.
+
+\item \textbf{AWARE.} A fusion head that receives each modality's score, an
+indicator of whether the grade was observed, and the interaction of the two, so
+that the grade's influence is weighted by its availability. It reduces expected
+calibration error by 0.1228 at zero availability over the same fusion without
+the indicator, and by 0.0050 when the record is complete, so nothing is paid for
+the robustness.
+
+\item \textbf{An emergent discount.} The head is never told that an imputed
+grade is less trustworthy than an observed one. Fitted, it assigns the grade a
+weight of 0.916 when observed and 0.243 when imputed, a factor of 3.8.
+
+\item \textbf{Two negative results.} Concatenating the modalities into one
+model --- the obvious reading of ``multimodal'' --- falls below the image alone
+once grades are withdrawn, and giving concatenation the same observation
+indicator that helps late fusion makes its calibration worse. Feeding both
+modalities to a single model is the wrong move when one of them can vanish, and
+we report the numbers rather than the intuition.
+\end{itemize}
+
+We deliberately hold the image branch weak and frozen. A stronger image model
+would raise every number on the curve and confound the comparison, because a
+representation that changes between availability levels makes the calibration
+change attributable to two causes instead of one.
+
+\section{Related Work}
+
+\subsection{Missing modalities and missing fields}
+
+Robustness to incomplete input is a developed topic in multimodal learning, and
+almost all of it concerns a \emph{modality} going missing rather than a
+\emph{field} within one. SMIL learns under severely missing modalities by
+reconstructing their contribution from those present \cite{smil}; DrFuse
+disentangles shared from modality-unique features so that an absent modality
+removes only its own part \cite{drfuse}; dynamic modality-aware fusion masks
+the missing stream and reweights the survivors \cite{dmafnet}; an interpretable
+adaptive scheme adjusts each modality's contribution under both missingness and
+noise \cite{mda}; and transformer designs give each modality a learnable token
+with masked self-attention so absence is representable rather than imputed
+\cite{modalitytokens}. The taxonomy these sit in --- early, late and hybrid
+fusion --- is due to Baltru\v{s}aitis \emph{et al.} \cite{taxonomy}.
+
+Our setting is the harder-to-notice one. The image is always present. What goes
+missing is a single scalar inside the clinical modality, and that scalar is
+\emph{endogenous}: it was produced by a human reading the modality that remains.
+This is why a discount is learnable at all. When a whole modality disappears
+there is nothing left to lean on; when an endogenous field disappears the pixels
+that generated it are still there, and a head can shift weight onto them.
+
+\subsection{Missing data in clinical prediction}
+
+The statistical literature is older and clearer about the mechanism. Rubin's
+distinction between missing completely at random, at random, and not at random
+\cite{rubin} determines whether imputation is even admissible, and multiple
+imputation \cite{mice,sterne} is the standard remedy. Its standard warning is
+also ours: imputation propagates a guess as though it were a measurement, and
+single imputation without an indicator of what was imputed understates
+uncertainty. The missingness indicator is an old idea; what we add is the
+measurement of what it buys, in calibration rather than in discrimination, and
+the finding that where it is placed decides whether it helps or hurts.
+
+\subsection{Calibration}
+
+Modern networks are miscalibrated in a way that post-hoc scaling can often
+repair \cite{guo,platt}, and expected calibration error \cite{ece} is the usual
+summary. Calibrated selective prediction has been studied for thyroid nodule
+ultrasound under dataset shift, using deep ensembles and a referral threshold
+\cite{selective}; that work holds the inputs fixed and varies the cohort, where
+we hold the cohort fixed and vary the inputs. We are not aware of a thyroid
+study that reports calibration as a function of clinical field availability.
+
+Post-hoc scaling is not a substitute for what we do, and for a structural
+reason: a temperature fitted on complete development records cannot know, at
+test time, which patients are missing a grade. The miscalibration we remove is
+conditional on an event the scaler cannot observe.
+
+\subsection{Thyroid multimodal prediction}
+
+Thyroid work combining imaging with the clinical record is extensive, and
+reports areas under the curve above 0.95 routinely. Two confounders of such
+numbers are relevant here. First, the clinical record alone is strong, so a
+fused number is uninterpretable without it. Second, expert segmentation masks
+shipped with public cohorts can carry the label in their outline
+\cite{maskoftruth,extent}, and the ThyroidXL release \cite{thyroidxl} is among
+those that ship them. No mask enters any model in this paper.
+
+\section{Materials and Methods}
+
+\subsection{Cohort and splits}
+
+We use the ThyroidXL benchmark \cite{thyroidxl}, with its own development and
+held-out partition: 3354 development patients at 26.15 per cent malignant and
+739 held-out patients at 47.77 per cent malignant. The label is the
+pathology-validated diagnosis. Fine-needle aspiration cytology, histopathology
+and the report conclusion are the label and never appear as inputs.
+
+Every model, scaler, feature specification and hyperparameter in this paper is
+fitted on the development patients. The held-out patients are scored once per
+draw and never used for selection.
+
+\subsection{Exogenous and endogenous clinical fields}
+
+We split the clinical record by its relationship to the pixels:
+
+\begin{itemize}
+\item \textbf{Exogenous}: age and sex. These are not derivable from the
+ultrasound and are recorded for every patient in both splits.
+\item \textbf{Endogenous}: the recorded TI-RADS category, an integer from 1 to
+5. A radiologist produced it by reading the image.
+\end{itemize}
+
+Only the endogenous field is ever hidden. The distinction is the paper's
+organising idea: exogenous fields are what a model falls back on, and the
+endogenous field is what it must learn to stop trusting.
+
+The clinical block is a thermometer encoding of the grade, four indicators for
+``at least 2'' through ``at least 5'', together with standardised age and a sex
+indicator. Thermometer rather than one-hot because the grade is ordered, and
+because it lets a hidden grade be represented by the median of the development
+distribution without inventing a category.
+
+\subsection{Image branch}
+
+The image branch is an ImageNet-pretrained EfficientNet-B0 \cite{effnet,imagenet}
+used as a frozen feature extractor, with features pooled to the patient and a
+logistic regression on top. Its held-out AUC is 0.8325.
+
+This is a floor and is meant to be. A branch fine-tuned on this cohort scores
+considerably higher, but a fine-tuned branch is also the component whose
+behaviour we trust least, and freezing it buys the experiment its only clean
+control: the image representation is bit-for-bit identical at every availability
+level, so a change in calibration along the curve has exactly one cause. We
+return to this in the Discussion.
+
+No mask, no nodule crop and no annotation-derived region enters the branch. The
+image is used whole.
+
+\subsection{The availability protocol}
+
+Let $a \in \{1.00, 0.75, 0.50, 0.25, 0.00\}$ be the fraction of held-out
+patients whose TI-RADS category is available at scoring time. For each $a$ we
+draw twenty subsets, each keeping exactly $\mathrm{round}(a n)$ of the $n = 739$
+patients' grades and hiding the rest; the same twenty seeds are reused across
+all arms, so every comparison at a given level is paired. A hidden grade is
+imputed by the development median before the clinical block is formed, which is
+what a deployed system does by default.
+
+We report the mean over draws of the AUC, the expected calibration error with
+ten equal-width bins, and the Brier score. At $a = 1.00$ and $a = 0.00$ there is
+no randomness and the standard deviation is zero by construction.
+
+As a guard, the arms at $a = 1.00$ must reproduce an independent complete-record
+run of the same cohort to within 0.0025. They do, and the check is re-run and
+reported with every execution.
+
+\subsection{AWARE}
+
+AWARE is a stacked generalisation \cite{wolpert} with the clinical record split
+along the exogenous--endogenous line. Three base models are fitted on the
+development patients: $f_{\mathrm{img}}$ on the image features,
+$f_{\mathrm{exo}}$ on age and sex, and $f_{\mathrm{gra}}$ on the grade block.
+The head receives
+
+\begin{equation}
+\mathbf{z} = \big[\,\ell_{\mathrm{img}},\ \ell_{\mathrm{exo}},\
+\ell_{\mathrm{gra}},\ o,\ \ell_{\mathrm{gra}} \cdot o \,\big],
+\end{equation}
+
+where $\ell_\bullet = \mathrm{logit}(f_\bullet)$ and $o \in \{0,1\}$ indicates
+whether this patient's grade was observed. The fifth term is the one that
+matters: it lets the head apply a different coefficient to the grade depending
+on whether the grade is real, so the effective weight is
+
+\begin{equation}
+w_{\mathrm{gra}}(o) = \beta_{\mathrm{gra}} + \beta_{\mathrm{int}} \, o .
+\end{equation}
+
+Out-of-fold scores are used to form the head's training rows, by five-fold
+stratified cross-validation on the development patients, so the head never sees
+a base model's prediction on a patient that model was fitted on.
+
+The head must meet both regimes, so the development rows are replicated at grade
+dropout rates $\{0, 0.25, 0.5, 0.75, 1\}$, giving 16\,770 rows from 3354
+patients. Within a replicate the grade is hidden exactly as at test time. No
+dropout rate is tuned on the held-out split.
+
+\subsection{Baselines}
+
+\begin{itemize}
+\item \textbf{Clinical only}: age, sex and the grade block.
+\item \textbf{Image only}: the frozen branch.
+\item \textbf{Early, imputed}: image features concatenated with the clinical
+columns in one logistic model, the hidden grade median-imputed. This is the
+literal reading of feeding both modalities to the same model.
+\item \textbf{Early, indicator}: the same, with the observation indicator and
+its interaction appended to the clinical columns.
+\item \textbf{Early, aware}: the same again, with the standardised clinical
+block scaled by $\gamma$ and fitted under grade dropout. Scaling a block by
+$\gamma$ under a shared $L_2$ penalty divides that block's effective penalty by
+$\gamma^2$, which is how we attempt to correct the 1280-to-12 imbalance between
+the image and clinical blocks. We select $\gamma = 16$ on development folds and
+cap the grid at 32, above which the clinical block is effectively unregularised
+and the fit becomes ill-conditioned.
+\item \textbf{Late, imputed}: stacking with the same three base models and a
+head over the three logits only, without $o$ or the interaction. This is the
+baseline AWARE must beat, and it isolates the contribution of the indicator.
+\end{itemize}
+
+\subsection{Statistics}
+
+AUCs are compared with the DeLong test \cite{delong} where a single pair of
+score vectors is at issue. Along the curve we report the mean and standard
+deviation over the twenty paired draws, and differences between arms are taken
+within draw.
+
+\section{Results}
+
+\subsection{Ranking degrades, and mostly unavoidably}
+
+Table~\ref{tab:auc} gives the AUC along the availability curve.
+
+\begin{table}[t]
+\caption{AUC as the recorded TI-RADS category is withdrawn from a growing
+fraction of the 739 held-out patients. Mean of twenty paired draws.}
+\label{tab:auc}
+\centering
+\begin{tabular}{lccccc}
+\toprule
+& \multicolumn{5}{c}{TI-RADS available for} \\
+\cmidrule(l){2-6}
+Arm & 100\% & 75\% & 50\% & 25\% & 0\% \\
+\midrule
+Clinical only      & 0.9404 & 0.8889 & 0.8175 & 0.7280 & 0.6165 \\
+Image only         & 0.8325 & 0.8325 & 0.8325 & 0.8325 & 0.8325 \\
+Early, imputed     & 0.9066 & 0.8698 & 0.8279 & 0.7797 & 0.7244 \\
+Early, indicator   & 0.9075 & 0.8656 & 0.8205 & 0.7702 & 0.7140 \\
+Early, aware       & 0.8833 & 0.8674 & 0.8508 & 0.8326 & 0.8134 \\
+Late, imputed      & 0.9497 & 0.9263 & 0.8997 & 0.8682 & 0.8319 \\
+\textbf{AWARE}     & \textbf{0.9498} & \textbf{0.9282} & \textbf{0.9030}
+                   & \textbf{0.8733} & \textbf{0.8385} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The clinical record alone loses 0.3239 of AUC, from 0.9404 to 0.6165, which is
+the honest size of its dependence on a field a radiologist supplies. AWARE loses
+0.1113, from 0.9498 to 0.8385, and ends slightly above the image branch's own
+0.8325. Its advantage over late fusion with an imputed grade grows
+monotonically but never becomes large: $+0.0001$, $+0.0019$, $+0.0033$,
+$+0.0051$, $+0.0066$.
+
+We state plainly that this is not where the method earns its place. An AUC gain
+of 0.0066 on 739 patients is within the range a different random seed could
+produce in a less tightly paired design. The ranking that is lost when the grade
+goes is information that was genuinely removed, and no arrangement of the same
+three base models recovers it.
+
+\subsection{Calibration degrades avoidably}
+
+Table~\ref{tab:ece} gives the expected calibration error over the same curve,
+and this is a different picture.
+
+\begin{table}[t]
+\caption{Expected calibration error, ten equal-width bins, over the same draws.
+Lower is better.}
+\label{tab:ece}
+\centering
+\begin{tabular}{lccccc}
+\toprule
+& \multicolumn{5}{c}{TI-RADS available for} \\
+\cmidrule(l){2-6}
+Arm & 100\% & 75\% & 50\% & 25\% & 0\% \\
+\midrule
+Clinical only      & 0.1109 & 0.1612 & 0.2109 & 0.2625 & 0.3123 \\
+Image only         & 0.1582 & 0.1582 & 0.1582 & 0.1582 & 0.1582 \\
+Early, imputed     & 0.1297 & 0.1649 & 0.2010 & 0.2358 & 0.2695 \\
+Early, indicator   & 0.1293 & 0.1788 & 0.2273 & 0.2745 & 0.3229 \\
+Early, aware       & 0.1724 & 0.1819 & 0.1900 & 0.1990 & 0.2079 \\
+Late, imputed      & 0.1030 & 0.1512 & 0.1989 & 0.2493 & 0.2983 \\
+\textbf{AWARE}     & \textbf{0.0980} & \textbf{0.1172} & \textbf{0.1352}
+                   & \textbf{0.1559} & \textbf{0.1755} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Late fusion over an imputed grade nearly triples its calibration error, 0.1030
+to 0.2983. AWARE, over the identical base models and the identical draws, goes
+from 0.0980 to 0.1755. The reduction grows with the amount missing --- 0.0050,
+0.0340, 0.0637, 0.0934, 0.1228 --- and the sign is already in AWARE's favour on
+the complete record, so the robustness is not bought by giving anything up when
+nothing is missing. The Brier score agrees, AWARE minus late-imputed:
+$-0.0003$, $-0.0215$, $-0.0423$, $-0.0638$, $-0.0852$.
+
+Fig.~\ref{fig:availability} shows the two panels together. The curves in the
+upper panel are hard to separate; the curves in the lower panel diverge.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/fig_availability.pdf}
+\caption{As the record empties from left to right: (a) every arm's ranking
+degrades and the arms stay close; (b) the arms' probabilities separate. The
+annotated gap at zero availability is 0.123 of expected calibration error
+between AWARE and the same fusion without the observation indicator.}
+\label{fig:availability}
+\end{figure}
+
+\subsection{The discount the head was not told about}
+
+Fitted on the development patients, the head's coefficients are
+$\beta_{\mathrm{img}} = +0.237$, $\beta_{\mathrm{exo}} = +0.820$,
+$\beta_{\mathrm{gra}} = +0.243$, $\beta_{o} = +0.413$ and
+$\beta_{\mathrm{int}} = +0.673$. By (2) the grade therefore carries a weight of
+$0.916$ when it was observed and $0.243$ when it was imputed, a factor of 3.8.
+
+Nothing in the objective asked for this ordering. The head was given the
+indicator and the interaction as free parameters and could have set either to
+zero. That it discounts an imputed grade by this much, while leaving the
+exogenous coefficient the largest of the three, is the mechanism behind
+Table~\ref{tab:ece}: when the grade is absent the head does not merely add
+noise with a fixed weight, it stops relying on the channel and shifts the burden
+onto age, sex and the pixels.
+
+\subsection{Negative result: concatenation falls below the image alone}
+
+With no grades available, early fusion scores 0.8134 against the image branch's
+0.8325. Adding a clinical block that carries no information beyond age and sex
+has made the model \emph{worse} than not adding it. The clinical block is 12
+columns against the image's 1280, and once the grade is uninformative those 12
+columns act as noise that the shared penalty cannot isolate. Block scaling does
+not rescue this: at $\gamma = 16$, chosen on development folds, early fusion is
+the weakest of the fusion arms at full availability (0.8833) and still below the
+image alone when the record is empty.
+
+This is the direct answer to the most natural objection to a stacked design,
+which is that it is not really one model. On this cohort, the one-model reading
+of multimodal fusion is not merely worse than stacking at every availability
+level; it is worse than discarding the clinical record entirely once the grade
+is gone.
+
+\subsection{Negative result: the same indicator hurts concatenation}
+
+The observation indicator is not a component that can be bolted anywhere. Given
+to concatenation, it \emph{degrades} calibration at every level except the
+complete record: 0.1788 against 0.1649 at 75 per cent, and 0.3229 against
+0.2695 with no grades at all. Its AUC also falls, 0.7140 against 0.7244.
+
+The explanation follows from where the information has to act. In stacking, the
+grade has already been reduced to one logit, and the interaction multiplies that
+single quantity, so the head can scale a channel. In concatenation, the grade is
+spread across four thermometer columns entangled with 1280 image features, and
+the indicator's interaction must be learned separately against each; with one
+shared penalty, it adds parameters faster than it adds structure. The lever that
+makes AWARE work does not exist in the architecture its critics would prefer.
+
+\section{Discussion}
+
+The result we would defend is narrow and we would rather state it narrowly. When
+a clinical field that a radiologist read off the image is withdrawn from a
+multimodal model, the model's ability to rank patients falls by an amount set by
+the information lost: telling the model about the absence buys back 0.0066 of
+AUC and no more. The model's ability to state a probability falls by an amount set
+by whether it was told the field was missing, and telling it recovers 0.1228 of
+expected calibration error at the extreme. Practitioners reading only AUC will
+conclude that imputation is harmless. It is not; it is harmless to the only
+number they are reading.
+
+\subsection{Why the image branch is frozen on purpose}
+
+The obvious extension is to train the whole thing end to end, with the image
+encoder learning under grade dropout. We did not, for two reasons, and the
+second is methodological rather than practical.
+
+The practical one is that our own early-fusion arms are the best available
+evidence about what a jointly trained model would do here, and they lose. A
+joint encoder is a deeper instance of the regime in which the clinical block and
+the image features share one optimisation and one penalty, and that regime is
+where both negative results live.
+
+The methodological one is that freezing buys the only clean attribution in the
+experiment. With a frozen branch the image representation is identical at all
+five availability levels, so the movement in Table~\ref{tab:ece} has exactly one
+cause. Train end to end under modality dropout and the encoder itself differs
+between dropout rates; the calibration change then mixes the effect of the
+missing grade with the effect of a different representation, and the curve stops
+being a measurement of missingness. We regard the frozen branch as a control,
+and the claim it licenses as correspondingly narrow: we show the effect for a
+fixed representation and a linear head, and we do not show that it survives
+end-to-end training.
+
+\subsection{Limitations}
+
+The image branch is a frozen ImageNet floor, so every absolute number here is
+below what a tuned branch reaches, and the fusion gains should not be read as
+state-of-the-art claims.
+
+Missingness is imposed completely at random. Real absence is not: a study
+without a radiologist report is more likely to be from a particular site,
+scanner or shift, and such missingness is informative in a way our protocol
+cannot capture. The indicator should help more in that case, not less, since the
+indicator itself becomes predictive --- but we have not measured it, and a
+not-at-random protocol is the first experiment we would add.
+
+Results are from a single cohort and a single held-out split of 739 patients.
+External validation on an independent cohort is in progress and is not reported
+here.
+
+Finally, the head is a logistic regression on five inputs. That is a feature for
+adoptability --- the representation can be placed on top of an existing system
+without retraining it --- and a limitation for capacity.
+
+\section{Conclusion}
+
+We hid a radiologist-supplied grade from a growing fraction of held-out patients
+and watched two things fail at different rates. Ranking fell for every method and
+stayed within 0.0066 across fusion designs, because the information was really
+gone. Calibration fell by 0.1228 more for a model that imputed the grade
+silently than for the same model told whether the grade was real, because that
+failure was a modelling choice rather than a loss of information. AWARE is the
+second model: three base scores, an observation indicator, and the interaction
+that lets the head weight a channel by whether the channel is there. It learns
+to discount an imputed grade by a factor of 3.8 without being asked.
+
+The two arrangements that did not work are as informative as the one that did.
+Concatenating the modalities into a single model --- the obvious reading of
+multimodal --- falls below using no clinical record at all once the grade is
+withdrawn, and the observation indicator that repairs stacking makes
+concatenation worse. Feeding both modalities to one model is not the safe
+default when one of them can disappear.
+
+\begin{thebibliography}{00}
+
+\bibitem{thyroidxl} V. H. Duong \emph{et al.}, ``ThyroidXL: advancing thyroid
+nodule diagnosis with an expert-labeled, pathology-validated dataset,'' in
+\emph{Medical Image Computing and Computer Assisted Intervention -- MICCAI 2025
+Workshops}, Springer, 2025.
+
+\bibitem{tirads} F. N. Tessler \emph{et al.}, ``ACR Thyroid Imaging, Reporting
+and Data System (TI-RADS): white paper of the ACR TI-RADS committee,''
+\emph{Journal of the American College of Radiology}, vol. 14, no. 5, pp.
+587--595, 2017.
+
+\bibitem{ctirads} ``Chinese thyroid imaging reporting and data system combined
+with clinical risk factors for thyroid nodule malignancy,'' \emph{Hong Kong
+Medical Journal}, vol. 32, 2026. % TODO verify authors, title and pagination
+
+\bibitem{taxonomy} T. Baltru\v{s}aitis, C. Ahuja, and L.-P. Morency,
+``Multimodal machine learning: a survey and taxonomy,'' \emph{IEEE Trans.
+Pattern Anal. Mach. Intell.}, vol. 41, no. 2, pp. 423--443, 2019.
+
+\bibitem{smil} M. Ma, J. Ren, L. Zhao, S. Tulyakov, C. Wu, and X. Peng, ``SMIL:
+multimodal learning with severely missing modality,'' in \emph{Proc. AAAI Conf.
+Artificial Intelligence}, 2021.
+
+\bibitem{drfuse} ``DrFuse: learning disentangled representation for clinical
+multi-modal fusion with missing modality and modal inconsistency,''
+arXiv:2403.06197, 2024. % TODO verify authors and venue
+
+\bibitem{dmafnet} ``DMAF-Net: dynamic modality-aware fusion for incomplete
+multi-modal medical image segmentation,'' arXiv:2506.11691, 2025. % TODO verify authors
+
+\bibitem{mda} ``MDA: an interpretable and scalable multi-modal fusion under
+missing modalities and intrinsic noise conditions,'' arXiv:2406.10569, 2024. % TODO verify authors
+
+\bibitem{modalitytokens} F. Caruso, V. Guarrasi, and P. Soda, ``Vision-tabular
+fusion with learnable modality tokens and masked self-attention,''
+arXiv:2605.12031, 2026. % TODO verify exact title
+
+\bibitem{rubin} D. B. Rubin, ``Inference and missing data,''
+\emph{Biometrika}, vol. 63, no. 3, pp. 581--592, 1976.
+
+\bibitem{mice} S. van Buuren and K. Groothuis-Oudshoorn, ``mice: multivariate
+imputation by chained equations in R,'' \emph{J. Statistical Software}, vol. 45,
+no. 3, pp. 1--67, 2011.
+
+\bibitem{sterne} J. A. C. Sterne \emph{et al.}, ``Multiple imputation for
+missing data in epidemiological and clinical research: potential and pitfalls,''
+\emph{BMJ}, vol. 338, b2393, 2009.
+
+\bibitem{guo} C. Guo, G. Pleiss, Y. Sun, and K. Q. Weinberger, ``On calibration
+of modern neural networks,'' in \emph{Proc. Int. Conf. Mach. Learn. (ICML)},
+2017, pp. 1321--1330.
+
+\bibitem{platt} J. Platt, ``Probabilistic outputs for support vector machines
+and comparisons to regularized likelihood methods,'' in \emph{Advances in Large
+Margin Classifiers}, MIT Press, 1999, pp. 61--74.
+
+\bibitem{ece} M. P. Naeini, G. F. Cooper, and M. Hauskrecht, ``Obtaining well
+calibrated probabilities using Bayesian binning,'' in \emph{Proc. AAAI Conf.
+Artificial Intelligence}, 2015, pp. 2901--2907.
+
+\bibitem{selective} ``Calibrated selective prediction using deep ensembles for
+thyroid nodule ultrasound classification under dataset shift,''
+arXiv:2607.12075, 2026. % TODO verify authors
+
+\bibitem{maskoftruth} T. Sourget, M. Hestbek-M\o ller, A. Jim\'enez-S\'anchez,
+J. J. Xu, and V. Cheplygina, ``Mask of truth: model sensitivity to unexpected
+regions of medical images,'' \emph{J. Imaging Inform. Med.}, 2025.
+
+\bibitem{extent} N. Nataraj, A. Das, C. K. Mohan, and K. Kawashima,
+``Counterfactual analysis of extent leakage from annotation-derived prompts in
+vision-language medical image segmentation,'' arXiv:2611.13970, 2026.
+
+\bibitem{wolpert} D. H. Wolpert, ``Stacked generalization,'' \emph{Neural
+Networks}, vol. 5, no. 2, pp. 241--259, 1992.
+
+\bibitem{delong} E. R. DeLong, D. M. DeLong, and D. L. Clarke-Pearson,
+``Comparing the areas under two or more correlated receiver operating
+characteristic curves: a nonparametric approach,'' \emph{Biometrics}, vol. 44,
+no. 3, pp. 837--845, 1988.
+
+\bibitem{effnet} M. Tan and Q. V. Le, ``EfficientNet: rethinking model scaling
+for convolutional neural networks,'' in \emph{Proc. Int. Conf. Mach. Learn.
+(ICML)}, 2019, pp. 6105--6114.
+
+\bibitem{imagenet} J. Deng, W. Dong, R. Socher, L.-J. Li, K. Li, and L. Fei-Fei,
+``ImageNet: a large-scale hierarchical image database,'' in \emph{Proc. IEEE
+Conf. Computer Vision and Pattern Recognition (CVPR)}, 2009, pp. 248--255.
+
+\end{thebibliography}
+
+\end{document}
