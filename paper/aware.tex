@@ -98,13 +98,18 @@ same ultrasound the model is given. Where a clinic has no radiologist report
 attached to the study, has a report in free text, or has a report written under
 a different lexicon, the field is simply not there.
 
-The usual responses are to impute it or to drop the patient. Published thyroid
-work takes the second route: a recent study adding clinical risk factors to a
-C-TIRADS reading excluded cases with incomplete clinical data outright
-\cite{ctirads}. That is defensible in a retrospective analysis and unavailable
-at deployment, where the patient in front of the machine cannot be excluded.
-Imputation is therefore what a deployed system does, and it does it silently.
-Our question is what that silence costs, and whether the cost is necessary.
+That the field is worth having is not in doubt. Recent thyroid work builds
+nomograms that combine clinical risk factors with a C-TIRADS reading precisely
+in order to refine the category \cite{ctirads}, which is to say the grade and
+the record are expected to be read together. The question is what happens when
+only one of them arrives.
+
+Retrospective analyses can answer it by exclusion, and complete-case analysis
+remains a common default despite long-standing warnings about what it costs
+\cite{sterne}. Deployment cannot: the patient in front of the machine cannot be
+dropped from the cohort. Imputation is therefore what a deployed system does,
+and it does it silently. Our question is what that silence costs, and whether
+the cost is necessary.
 
 The answer separates into two parts that are usually reported as one. A model
 whose inputs have been degraded can lose the ability to order patients by risk,
@@ -159,13 +164,13 @@ almost all of it concerns a \emph{modality} going missing rather than a
 \emph{field} within one. SMIL learns under severely missing modalities by
 reconstructing their contribution from those present \cite{smil}; DrFuse
 disentangles shared from modality-unique features so that an absent modality
-removes only its own part \cite{drfuse}; dynamic modality-aware fusion masks
-the missing stream and reweights the survivors \cite{dmafnet}; an interpretable
-adaptive scheme adjusts each modality's contribution under both missingness and
-noise \cite{mda}; and transformer designs give each modality a learnable token
-with masked self-attention so absence is representable rather than imputed
-\cite{modalitytokens}. The taxonomy these sit in --- early, late and hybrid
-fusion --- is due to Baltru\v{s}aitis \emph{et al.} \cite{taxonomy}.
+removes only its own part \cite{drfuse}; DMAF-Net rebalances the streams that
+remain when one is incomplete \cite{dmafnet}; an interpretable adaptive scheme
+adjusts each modality's contribution under both missingness and noise
+\cite{mda}; and vision-tabular architectures are now designed for resilience to
+modality missingness as a first-class requirement \cite{modalitytokens}. The
+taxonomy these sit in --- early, late and hybrid fusion --- is due to
+Baltru\v{s}aitis \emph{et al.} \cite{taxonomy}.
 
 Our setting is the harder-to-notice one. The image is always present. What goes
 missing is a single scalar inside the clinical modality, and that scalar is
@@ -566,9 +571,10 @@ and Data System (TI-RADS): white paper of the ACR TI-RADS committee,''
 \emph{Journal of the American College of Radiology}, vol. 14, no. 5, pp.
 587--595, 2017.
 
-\bibitem{ctirads} ``Chinese thyroid imaging reporting and data system combined
-with clinical risk factors for thyroid nodule malignancy,'' \emph{Hong Kong
-Medical Journal}, vol. 32, 2026. % TODO verify authors, title and pagination
+\bibitem{ctirads} P. He, Y. Liang, Y. Zou, Z. Zou, B. Ren, S. Peng, H. Yuan,
+and Q. Chen, ``Development and optimisation strategies for a nomogram-based
+predictive model of malignancy risk in thyroid nodules,'' \emph{Hong Kong
+Medical Journal}, vol. 32, 2026, doi:10.12809/hkmj2512718.
 
 \bibitem{taxonomy} T. Baltru\v{s}aitis, C. Ahuja, and L.-P. Morency,
 ``Multimodal machine learning: a survey and taxonomy,'' \emph{IEEE Trans.
@@ -578,19 +584,24 @@ Pattern Anal. Mach. Intell.}, vol. 41, no. 2, pp. 423--443, 2019.
 multimodal learning with severely missing modality,'' in \emph{Proc. AAAI Conf.
 Artificial Intelligence}, 2021.
 
-\bibitem{drfuse} ``DrFuse: learning disentangled representation for clinical
-multi-modal fusion with missing modality and modal inconsistency,''
-arXiv:2403.06197, 2024. % TODO verify authors and venue
+\bibitem{drfuse} W. Yao, K. Yin, W. K. Cheung, J. Liu, and J. Qin, ``DrFuse:
+learning disentangled representation for clinical multi-modal fusion with
+missing modality and modal inconsistency,'' in \emph{Proc. AAAI Conf.
+Artificial Intelligence}, vol. 38, no. 15, 2024,
+doi:10.1609/aaai.v38i15.29578.
 
-\bibitem{dmafnet} ``DMAF-Net: dynamic modality-aware fusion for incomplete
-multi-modal medical image segmentation,'' arXiv:2506.11691, 2025. % TODO verify authors
+\bibitem{dmafnet} L. Lan, H. Li, Z. Xia, and Y. Zhang, ``DMAF-Net: an effective
+modality rebalancing framework for incomplete multi-modal medical image
+segmentation,'' arXiv:2506.11691, 2025.
 
-\bibitem{mda} ``MDA: an interpretable and scalable multi-modal fusion under
-missing modalities and intrinsic noise conditions,'' arXiv:2406.10569, 2024. % TODO verify authors
+\bibitem{mda} L. Fan, Y. Ou, C. Zheng, P. Dai, T. Kamishima, M. Ikebe,
+K. Suzuki, and X. Gong, ``MDA: an interpretable and scalable multi-modal fusion
+under missing modalities and intrinsic noise conditions,'' arXiv:2406.10569,
+2024.
 
-\bibitem{modalitytokens} F. Caruso, V. Guarrasi, and P. Soda, ``Vision-tabular
-fusion with learnable modality tokens and masked self-attention,''
-arXiv:2605.12031, 2026. % TODO verify exact title
+\bibitem{modalitytokens} C. M. Caruso, V. Guarrasi, and P. Soda, ``Resilient
+vision-tabular multimodal learning under modality missingness,''
+arXiv:2605.12031, 2026.
 
 \bibitem{rubin} D. B. Rubin, ``Inference and missing data,''
 \emph{Biometrika}, vol. 63, no. 3, pp. 581--592, 1976.
@@ -615,9 +626,11 @@ Margin Classifiers}, MIT Press, 1999, pp. 61--74.
 calibrated probabilities using Bayesian binning,'' in \emph{Proc. AAAI Conf.
 Artificial Intelligence}, 2015, pp. 2901--2907.
 
-\bibitem{selective} ``Calibrated selective prediction using deep ensembles for
-thyroid nodule ultrasound classification under dataset shift,''
-arXiv:2607.12075, 2026. % TODO verify authors
+\bibitem{selective} M. S. H. Sadib, M. M. Mukit, R. K. R. Sarker, T. A. Tamim,
+M. N. Hasan, and M. M. H. Shimul, ``Calibrated selective prediction using deep
+ensembles for thyroid nodule ultrasound classification under dataset shift,''
+\emph{Intelligence-Based Medicine}, vol. 16, art. 100517, 2026,
+doi:10.1016/j.ibmed.2026.100517.
 
 \bibitem{maskoftruth} T. Sourget, M. Hestbek-M\o ller, A. Jim\'enez-S\'anchez,
 J. J. Xu, and V. Cheplygina, ``Mask of truth: model sensitivity to unexpected
